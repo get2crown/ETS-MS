@@ -210,7 +210,7 @@
                 <span class="badge bg-danger">{{ pending_approvals|default:0 }}</span>
             </div>
             <div class="card-body">
-                {% if pending_projects or pending_nominations %}
+                {% if pending_projects or pending_nominations or pending_budgets %}
                 <div class="list-group list-group-flush">
                     {% for p in pending_projects %}
                     <a href="{% url 'approve_project' p.project_id %}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-start">
@@ -229,6 +229,16 @@
                             <div class="small text-muted">{{ n.nominee.get_full_name }} — {{ n.project.project_id }}</div>
                         </div>
                         <span class="badge bg-info align-self-start">Nomination</span>
+                    </a>
+                    {% endfor %}
+
+                    {% for b in pending_budgets %}
+                    <a href="{% url 'budget_detail' b.budget_id %}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-start">
+                        <div>
+                            <strong>{{ b.budget_code }}</strong>
+                            <div class="small text-muted">{{ b.budget_head|truncatechars:40 }}</div>
+                        </div>
+                        <span class="badge bg-success align-self-start">Budget</span>
                     </a>
                     {% endfor %}
                 </div>

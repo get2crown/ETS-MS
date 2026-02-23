@@ -41,8 +41,8 @@ def dashboard(request):
             overdue_projects += 1
     
     # Get pending approvals using permission system
-    pending_projects_qs, pending_nominations_qs = ProjectPermissions.get_pending_approvals(user)
-    pending_approvals = pending_projects_qs.count() + pending_nominations_qs.count()
+    pending_projects_qs, pending_nominations_qs, pending_budgets_qs = ProjectPermissions.get_pending_approvals(user)
+    pending_approvals = pending_projects_qs.count() + pending_nominations_qs.count() + pending_budgets_qs.count()
     
     # Recent projects - include all when searching, otherwise just 5
     if search_query:
@@ -63,6 +63,7 @@ def dashboard(request):
         'recent_projects': recent_projects,
         'pending_projects': pending_projects_qs,
         'pending_nominations': pending_nominations_qs,
+        'pending_budgets': pending_budgets_qs,
         'total_budget': total_budget,
         'spent_budget': spent_budget,
         'page_title': 'Dashboard',

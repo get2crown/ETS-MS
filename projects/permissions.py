@@ -122,18 +122,20 @@ class ProjectPermissions:
     @staticmethod
     def get_pending_approvals(user):
         """Get pending approvals/notifications for the user based on their role."""
-        from projects.models import Project, ProjectNomination
+        from projects.models import Project, ProjectNomination, Budget
         
         user_pending_projects = Project.objects.none()
         user_pending_nominations = ProjectNomination.objects.none()
+        user_pending_budgets = Budget.objects.none()
         
         if user.office == 'executive_director':
-            # ED sees all pending projects and nominations
+            # ED sees all pending projects, nominations, and budgets
             user_pending_projects = Project.objects.filter(status__in=['submitted', 'under_review'])
             user_pending_nominations = ProjectNomination.objects.filter(status__in=['pending_gm', 'pending_ed'])
+            user_pending_budgets = Budget.objects.filter(status='submitted')
         
         elif user.office == 'general_manager':
-            # GM sees pending projects from their divisions and nominations requiring their approval
+            # GM sees pending projects from their divisions, nominations, and budgets requiring their approval
             user_pending_projects = Project.objects.filter(
                 status__in=['submitted', 'under_review'],
                 department=user.department
@@ -141,10 +143,14 @@ class ProjectPermissions:
             user_pending_nominations = ProjectNomination.objects.filter(
                 status='pending_gm',
                 project__department=user.department
+            )
+            user_pending_budgets = Budget.objects.filter(
+                status='submitted',
+                department=user.department
             )
         
         elif user.office == 'assistant_general_manager':
-            # AGM sees pending projects from their department and nominations
+            # AGM sees pending projects from their department, nominations, and budgets
             user_pending_projects = Project.objects.filter(
                 status__in=['submitted', 'under_review'],
                 department=user.department
@@ -152,6 +158,10 @@ class ProjectPermissions:
             user_pending_nominations = ProjectNomination.objects.filter(
                 status='pending_gm',
                 project__department=user.department
+            )
+            user_pending_budgets = Budget.objects.filter(
+                status='submitted',
+                department=user.department
             )
         
         elif user.office == 'chief_port_engineer':
@@ -178,7 +188,7 @@ class ProjectPermissions:
                 Q(stages__assigned_to=user, stages__status__in=['requires_approval', 'pending'])
             ).distinct()
         
-        return user_pending_projects, user_pending_nominations
+        return user_pending_projects, user_pending_nominations, user_pending_budgets
 
 
 class ProjectAccessMixin:

@@ -348,6 +348,49 @@ def api_budgets_by_department(request):
 
 
 @login_required
+def api_check_existing_budget(request):
+    """Check if a budget exists for the given department and year"""
+    department = request.GET.get('department')
+    year = request.GET.get('year')
+    
+    if department and year:
+        try:
+            budget = Budget.objects.get(department=department, year=int(year))
+            return JsonResponse({
+                'exists': True,
+                'budget_id': str(budget.budget_id),
+                'budget_code': budget.budget_code,
+                'budget_head': budget.budget_head,
+                'budget_type': budget.budget_type,
+                'status': budget.status,
+            })
+        except Budget.DoesNotExist:
+            return JsonResponse({'exists': False})
+    return JsonResponse({'exists': False})
+
+
+def api_get_budget_items(request):
+    """Return all budget items grouped by budget ID"""
+    budgets = Budget.objects.prefetch_related('items').all()
+    
+    result = {}
+    for budget in budgets:
+        result[str(budget.pk)] = {
+            'budgetId': str(budget.pk),
+            'department': budget.department,
+            'items': [
+                {
+                    'id': item.pk,
+                    'expenditure_description': item.expenditure_description
+                }
+                for item in budget.items.all()
+            ]
+        }
+    
+    return JsonResponse(result)
+
+
+@login_required
 def budget_list_view(request):
     budgets = Budget.objects.all().order_by('-year', 'department')
     
@@ -366,9 +409,13 @@ def budget_create_view(request):
     """Create a new budget (standalone, not tied to project)"""
     if request.method == 'POST':
         form = BudgetForm(request.POST)
+        # Store items_data before form validation to use in error case
+        items_data = request.POST.get('items_data', '[]')
+        
         if form.is_valid():
             budget = form.save(commit=False)
             budget.created_by = request.user
+            budget.status = 'draft'  # New budgets start as draft
             
             # Generate budget code
             year = budget.year
@@ -385,7 +432,6 @@ def budget_create_view(request):
             budget.save()
             
             # Handle budget items
-            items_data = request.POST.get('items_data', '[]')
             try:
                 items_list = json.loads(items_data)
                 for order, item_data in enumerate(items_list):
@@ -411,17 +457,25 @@ def budget_create_view(request):
             except Exception as e:
                 messages.error(request, f'Error saving budget items: {str(e)}')
                 budget.delete()  # Rollback
+                # Re-render form with items data
+                context = {
+                    'form': form,
+                    'page_title': 'Create Budget',
+                    'departments': Budget._meta.get_field('department').choices,
+                    'budget_types': Budget._meta.get_field('budget_type').choices,
+                    'current_year': timezone.now().year,
+                    'initial_items': items_data,
+                }
+                return render(request, 'budgets/budget_form.html', context)
         else:
-            items_data = request.POST.get('items_data', '[]')
-            
+            # Form invalid - repopulate with submitted data
             context = {
                 'form': form,
                 'page_title': 'Create Budget',
                 'departments': Budget._meta.get_field('department').choices,
                 'budget_types': Budget._meta.get_field('budget_type').choices,
                 'current_year': timezone.now().year,
-                'initial_items': items_data,  # Pass back the submitted items
-                'form_submitted': True,  # Flag to indicate form was submitted
+                'initial_items': items_data,
             }
             return render(request, 'budgets/budget_form.html', context)
     else:
@@ -468,6 +522,12 @@ def budget_detail_view(request, budget_id):
 @login_required
 def budget_forward_agm(request, budget_id):
     budget = get_object_or_404(Budget, budget_id=budget_id)
+    # Update budget status to submitted
+    budget.status = 'submitted'
+    budget.submitted_at = timezone.now()
+    budget.submitted_by = request.user
+    budget.save()
+    
     # Notify Assistant General Managers (AGM)
     recipients = User.objects.filter(office='assistant_general_manager')
     for r in recipients:
@@ -570,6 +630,98 @@ def budget_items_view(request, budget_id):
     return render(request, 'budgets/budget_items.html', context)
 
 @login_required
+def budget_submit_view(request, budget_id):
+    budget = get_object_or_404(Budget, budget_id=budget_id)
+    
+    # Check permission (only creator or managers can submit)
+    if request.user != budget.created_by and request.user.office not in ['chief_port_engineer', 'general_manager']:
+        messages.error(request, "You don't have permission to submit this budget.")
+        return redirect('budget_detail', budget_id=budget_id)
+    
+    if budget.status != 'draft':
+        messages.error(request, "Only draft budgets can be submitted.")
+        return redirect('budget_detail', budget_id=budget_id)
+    
+    if request.method == 'POST':
+        budget.status = 'submitted'
+        budget.submitted_at = timezone.now()
+        budget.submitted_by = request.user
+        budget.save()
+        
+        # Notify AGM/Manager (adjust as needed)
+        # For example, notify all users with office='assistant_general_manager'
+        from accounts.models import User
+        agm_users = User.objects.filter(office='assistant_general_manager', is_active=True)
+        for agm in agm_users:
+            Notification.objects.create(
+                user=agm,
+                title=f"Budget Submitted for Approval - {budget.budget_code}",
+                message=f"{request.user.get_full_name()} has submitted budget {budget.budget_head} for approval.",
+                link=reverse('budget_approve', args=[budget.budget_id])
+            )
+        
+        messages.success(request, f"Budget '{budget.budget_code}' submitted for approval.")
+        return redirect('budget_detail', budget_id=budget_id)
+    
+    return redirect('budget_detail', budget_id=budget_id)
+
+@login_required
+def budget_approve_view(request, budget_id):
+    budget = get_object_or_404(Budget, budget_id=budget_id)
+    
+    # Only AGM, GM, ED can approve
+    allowed_offices = ['assistant_general_manager', 'general_manager', 'executive_director']
+    if request.user.office not in allowed_offices:
+        messages.error(request, "You don't have permission to approve budgets.")
+        return redirect('budget_detail', budget_id=budget_id)
+    
+    if budget.status != 'submitted':
+        messages.error(request, "This budget is not pending approval.")
+        return redirect('budget_detail', budget_id=budget_id)
+    
+    if request.method == 'POST':
+        action = request.POST.get('action')
+        if action == 'approve':
+            budget.status = 'approved'
+            budget.approved_at = timezone.now()
+            budget.approved_by = request.user
+            budget.save()
+            
+            # Notify creator
+            Notification.objects.create(
+                user=budget.created_by,
+                title=f"Budget Approved - {budget.budget_code}",
+                message=f"Your budget '{budget.budget_head}' has been approved by {request.user.get_full_name()}.",
+            )
+            # Notify approver with a confirmation record
+            Notification.objects.create(
+                user=request.user,
+                title=f"You approved budget - {budget.budget_code}",
+                message=f"You approved budget '{budget.budget_head}'.",
+                link=reverse('budget_detail', args=[budget.budget_id])
+            )
+            messages.success(request, "Budget approved successfully.")
+        elif action == 'reject':
+            reason = request.POST.get('rejection_reason', '')
+            budget.status = 'rejected'
+            budget.rejection_reason = reason
+            budget.save()
+            
+            Notification.objects.create(
+                user=budget.created_by,
+                title=f"Budget Rejected - {budget.budget_code}",
+                message=f"Your budget '{budget.budget_head}' was rejected. Reason: {reason}",
+            )
+            messages.warning(request, "Budget rejected.")
+        return redirect('budget_detail', budget_id=budget_id)
+    
+    context = {
+        'budget': budget,
+        'page_title': f'Approve Budget: {budget.budget_code}',
+    }
+    return render(request, 'budgets/budget_approve.html', context)
+
+@login_required
 def contractor_list(request):
     contractors = Contractor.objects.all().order_by('name')
     return render(request, 'contractors/contractor_list.html', {
@@ -628,6 +780,30 @@ def contractor_detail(request, contractor_id):
         'projects': projects,
         'page_title': contractor.name
     })
+
+@login_required
+def notifications_view(request):
+    """Display all notifications for the user"""
+    notifications = Notification.objects.filter(
+        user=request.user
+    ).order_by('-created_at')
+    
+    # Mark as read if viewing
+    if request.method == 'POST':
+        action = request.POST.get('action')
+        notif_id = request.POST.get('notification_id')
+        
+        if action == 'mark_read' and notif_id:
+            Notification.objects.filter(
+                user=request.user,
+                id=notif_id
+            ).update(is_read=True)
+    
+    context = {
+        'notifications': notifications,
+        'page_title': 'Notifications',
+    }
+    return render(request, 'notifications/notification_list.html', context)
 
 # Project List View
 class ProjectListView(LoginRequiredMixin, ListView):

@@ -5,6 +5,31 @@
     {% if form.instance.pk %}Edit{% else %}Create{% endif %} Project
 {% endblock %}
 
+{% block extra_css %}
+<link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+<style>
+    .form-control:focus {
+        border-color: var(--npa-blue);
+        box-shadow: 0 0 0 0.2rem rgba(0, 48, 135, 0.25);
+    }
+    
+    .select2-container--default .select2-selection--single {
+        border: 1px solid #dee2e6;
+        height: 38px;
+        line-height: 38px;
+    }
+    
+    .select2-container--default.select2-container--focus .select2-selection--single {
+        border-color: var(--npa-blue);
+        box-shadow: 0 0 0 0.2rem rgba(0, 48, 135, 0.25);
+    }
+    
+    .select2-container--default .select2-selection--single .select2-selection__arrow {
+        height: 38px;
+    }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="row justify-content-center">
     <div class="col-lg-10">
@@ -34,59 +59,105 @@
     </div>
 </div>
 
+{% block extra_js %}
+<!-- Load jQuery first if not already loaded -->
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<!-- Then load Select2 -->
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     const departmentSelect = document.getElementById('id_department');
     const budgetSelect = document.getElementById('id_budget');
     
-    if (departmentSelect && budgetSelect) {
-        // Store all options
-        const allOptions = Array.from(budgetSelect.querySelectorAll('option')).map(opt => ({
-            value: opt.value,
-            text: opt.textContent,
-            department: opt.getAttribute('data-department'),
-            element: opt
-        }));
+    if (departmentSelect && budgetSelect && typeof $ !== 'undefined') {
+        console.log('Initializing Select2 for budget field');
         
-        function filterBudgets() {
+        // Initialize Select2 with search
+        $(budgetSelect).select2({
+            placeholder: 'Search and select a budget item...',
+            allowClear: true,
+            width: '100%',
+            language: {
+                noResults: function() {
+                    return "No matching budget items found for this department.";
+                }
+            }
+        });
+        
+        // Store budget data with their items
+        const budgetData = {};
+        
+        // Build budget data structure with items
+        Array.from(budgetSelect.querySelectorAll('option')).forEach(opt => {
+            const value = opt.value;
+            const department = opt.getAttribute('data-department');
+            if (value) {
+                budgetData[value] = {
+                    budgetId: value,
+                    department: department,
+                    items: [] // Will be populated from backend
+                };
+            }
+        });
+        
+        console.log('Budget data initialized:', Object.keys(budgetData).length, 'budgets');
+        
+        // Fetch budget items for each budget
+        fetch('{% url "api_get_budget_items" %}')
+            .then(response => response.json())
+            .then(data => {
+                // data should be: { budget_id: [{ id, expenditure_description }, ...], ...}
+                Object.assign(budgetData, data);
+                console.log('Budget items loaded');
+            })
+            .catch(err => console.error('Error loading budget items:', err));
+        
+        function filterBudgetsByDepartment() {
             const selectedDepartment = departmentSelect.value;
+            console.log('Filtering budgets for department:', selectedDepartment);
             
-            allOptions.forEach(option => {
-                if (option.value === '') {
-                    // Always show empty option
-                    option.element.style.display = 'block';
-                } else if (option.department === selectedDepartment) {
-                    // Show matching options
-                    option.element.style.display = 'block';
-                } else {
-                    // Hide non-matching options
-                    option.element.style.display = 'none';
+            // Clear current options
+            $(budgetSelect).empty();
+            
+            // Add empty option
+            $(budgetSelect).append($('<option value="">-- Select Budget Item --</option>'));
+            
+            let matchCount = 0;
+            
+            // Add budget items grouped by budget
+            Object.values(budgetData).forEach(budget => {
+                if (selectedDepartment === budget.department) {
+                    if (budget.items && budget.items.length > 0) {
+                        // Add items for this budget
+                        budget.items.forEach(item => {
+                            $(budgetSelect).append(
+                                $('<option></option>')
+                                    .attr('value', budget.budgetId)
+                                    .attr('data-department', budget.department)
+                                    .text(item.expenditure_description)
+                            );
+                            matchCount++;
+                        });
+                    }
                 }
             });
             
-            // Clear budget selection if it doesn't match the new department
-            const currentBudget = budgetSelect.value;
-            if (currentBudget) {
-                const selectedOption = allOptions.find(opt => opt.value === currentBudget);
-                if (selectedOption && selectedOption.department && selectedOption.department !== selectedDepartment) {
-                    budgetSelect.value = '';
-                }
-            }
+            console.log('Matches found:', matchCount, 'for department:', selectedDepartment);
+            
+            // Trigger change to redraw Select2
+            $(budgetSelect).trigger('change');
         }
         
         // Filter on department change
-        departmentSelect.addEventListener('change', filterBudgets);
+        departmentSelect.addEventListener('change', filterBudgetsByDepartment);
         
-        // Initial filter
-        filterBudgets();
+        // Initial filter if department is pre-selected
+        if (departmentSelect.value) {
+            // Wait a bit for budget items to load
+            setTimeout(filterBudgetsByDepartment, 500);
+        }
     }
 });
 </script>
-
-<style>
-    .form-control:focus {
-        border-color: var(--npa-blue);
-        box-shadow: 0 0 0 0.2rem rgba(0, 48, 135, 0.25);
-    }
-</style>
+{% endblock %}
 {% endblock %}

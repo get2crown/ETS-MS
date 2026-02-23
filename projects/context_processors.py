@@ -1,4 +1,4 @@
-from projects.models import Project
+from projects.models import Project, Notification
 from django.db.models import Count
 
 from django.utils import timezone
@@ -34,3 +34,26 @@ def project_context(request):
         })
     
     return context
+
+
+def notifications_context(request):
+    """Add user notifications to template context."""
+    if request.user.is_authenticated:
+        user_notifications = Notification.objects.filter(
+            user=request.user,
+            is_read=False
+        ).order_by('-created_at')[:5]  # Get 5 most recent unread
+        
+        notification_count = Notification.objects.filter(
+            user=request.user,
+            is_read=False
+        ).count()
+        
+        return {
+            'user_notifications': user_notifications,
+            'notification_count': notification_count,
+        }
+    return {
+        'user_notifications': [],
+        'notification_count': 0,
+    }

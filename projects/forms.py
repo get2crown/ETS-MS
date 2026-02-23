@@ -7,32 +7,46 @@ from .models import Project, PORT_LOCATION_CHOICES, DEPARTMENT_CHOICES
 
 User = get_user_model()
 
-class DepartmentFilteredSelect(forms.Select):
-    """Custom select widget that adds department data attributes to options"""
-    def create_option(self, *args, **kwargs):
-        # Accept flexible signature to support multiple Django versions
-        # value may be passed positionally (args[1]) or as a kwarg 'value'
-        value = kwargs.get('value') if 'value' in kwargs else (args[1] if len(args) > 1 else None)
-
-        option_dict = super().create_option(*args, **kwargs)
-
+class BudgetItemSelect(forms.Select):
+    """Custom select widget that shows budget items grouped by budget"""
+    def get_context(self, name, value, attrs):
+        context = super().get_context(name, value, attrs)
+        # Add Select2 class for searchable dropdown
+        if 'widget' in context and 'attrs' in context['widget']:
+            context['widget']['attrs']['class'] = context['widget']['attrs'].get('class', '') + ' select2-search'
+            context['widget']['attrs']['data-allow-clear'] = 'true'
+            context['widget']['attrs']['style'] = 'width: 100%'
+        return context
+    
+    def create_option(self, name, value, label, selected, index, attrs=None, renderer=None, subindex=None):
+        # Call parent to get base option dict
+        option = super().create_option(name, value, label, selected, index, attrs, renderer)
+        
+        # Add data-department attribute if value exists
         if value:
             try:
-                # Lookup budget by primary key; be tolerant of types
-                b = Budget.objects.get(pk=value)
-                option_dict.setdefault('attrs', {})['data-department'] = b.department
-            except Exception:
-                # Ignore failures (e.g., value not a valid PK)
+                # Convert value to string/int
+                pk_value = int(str(value))
+                budget = Budget.objects.get(pk=pk_value)
+                if 'attrs' not in option:
+                    option['attrs'] = {}
+                option['attrs']['data-department'] = budget.department
+            except (Budget.DoesNotExist, ValueError, TypeError):
                 pass
-
-        return option_dict
+        
+        return option
 
 class ProjectForm(forms.ModelForm):
     budget = forms.ModelChoiceField(
         queryset=Budget.objects.none(),
         required=True,
         label='Budget Head',
-        widget=DepartmentFilteredSelect(attrs={'class': 'form-control', 'id': 'id_budget'}),
+        widget=BudgetItemSelect(attrs={
+            'class': 'form-control select2-search',
+            'id': 'id_budget',
+            'data-allow-clear': 'true',
+            'style': 'width: 100%'
+        }),
         help_text='Select a budget head from your department'
     )
     
@@ -56,12 +70,13 @@ class ProjectForm(forms.ModelForm):
     
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # Filter budget heads based on department selection
-        self.fields['budget'].queryset = Budget.objects.none()
+        # Start with ALL budgets so options are available for JS filtering
+        self.fields['budget'].queryset = Budget.objects.all().order_by('-year', 'budget_code')
         
         if 'department' in self.data:
             try:
                 department = self.data.get('department')
+                # Server-side filter for POST requests
                 self.fields['budget'].queryset = Budget.objects.filter(
                     department=department
                 ).order_by('-year', 'budget_code')
@@ -75,6 +90,7 @@ class ProjectForm(forms.ModelForm):
             except (ValueError, TypeError):
                 pass
         elif self.instance.pk and self.instance.department:
+            # For editing existing projects
             self.fields['budget'].queryset = Budget.objects.filter(
                 department=self.instance.department
             ).order_by('-year', 'budget_code')

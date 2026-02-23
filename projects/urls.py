@@ -5,6 +5,9 @@ from . import converters
 register_converter(converters.ProjectIDConverter, 'projectid')
 
 urlpatterns = [
+    # Notifications
+    path('notifications/', views.notifications_view, name='notifications'),
+    
     # Project List and Detail
     path('create/', views.ProjectCreateView.as_view(), name='project_create'),
     path('', views.ProjectListView.as_view(), name='project_list'),
@@ -20,7 +23,8 @@ urlpatterns = [
     path('budgets/<uuid:budget_id>/forward/agm/', views.budget_forward_agm, name='budget_forward_agm'),
     path('budgets/<uuid:budget_id>/forward/gm/', views.budget_forward_gm, name='budget_forward_gm'),
     path('budgets/<uuid:budget_id>/forward/ed/', views.budget_forward_ed, name='budget_forward_ed'),
-    
+    path('budgets/<uuid:budget_id>/submit/', views.budget_submit_view, name='budget_submit'),
+    path('budgets/<uuid:budget_id>/approve/', views.budget_approve_view, name='budget_approve'),
     # Nomination URLs
     path('<str:project_id>/stage/nominate-supervisor/<uuid:stage_id>/', 
          views.nomination_supervisor_view, name='nomination_supervisor'),
@@ -33,6 +37,8 @@ urlpatterns = [
 
     # API
     path('api/budgets/by-department/', views.api_budgets_by_department, name='api_budgets_by_department'),
+    path('api/check-existing-budget/', views.api_check_existing_budget, name='api_check_existing_budget'),
+    path('api/budget-items/', views.api_get_budget_items, name='api_get_budget_items'),
 
     path('contractors/<uuid:contractor_id>/', views.contractor_detail, name='contractor_detail'),
     path('contractors/<uuid:contractor_id>/edit/', views.contractor_update, name='contractor_update'),

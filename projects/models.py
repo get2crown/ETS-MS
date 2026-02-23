@@ -337,6 +337,13 @@ class Budget(models.Model):
         ('overhead', 'Overhead'),
         ('special', 'Special Project'),
     ]
+
+    STATUS_CHOICES = [
+        ('draft', 'Draft'),
+        ('submitted', 'Submitted for Approval'),
+        ('approved', 'Approved'),
+        ('rejected', 'Rejected'),
+    ]
     
     budget_id = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
     budget_code = models.CharField(max_length=50, unique=True, help_text="e.g., ENG-CAP-2026-001")
@@ -350,6 +357,12 @@ class Budget(models.Model):
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft')
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    submitted_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='submitted_budgets')
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='approved_budgets')
+    rejection_reason = models.TextField(blank=True)
     
     class Meta:
         ordering = ['-year', 'department', 'budget_code']

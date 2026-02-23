@@ -98,28 +98,46 @@
                 <a href="{% url 'budget_items' budget_id=budget.budget_id %}" class="btn btn-light btn-sm me-2">
                     <i class="bi bi-pencil-square me-1"></i>Edit Items
                 </a>
-                    <form method="post" action="{% url 'budget_forward_agm' budget_id=budget.budget_id %}" style="display:inline;">
-                        {% csrf_token %}
-                        <button type="submit" class="btn btn-warning btn-sm me-2">
-                            <i class="bi bi-send me-1"></i>Forward to AGM
-                        </button>
-                    </form>
+                
+                {% if request.user.office == 'assistant_general_manager' %}
                     <form method="post" action="{% url 'budget_forward_gm' budget_id=budget.budget_id %}" style="display:inline;">
                         {% csrf_token %}
                         <button type="submit" class="btn btn-info btn-sm me-2">
                             <i class="bi bi-send me-1"></i>Forward to GM
                         </button>
                     </form>
+                {% endif %}
+                
+                {% if request.user.office in 'assistant_general_manager,general_manager' %}
                     <form method="post" action="{% url 'budget_forward_ed' budget_id=budget.budget_id %}" style="display:inline;">
                         {% csrf_token %}
                         <button type="submit" class="btn btn-success btn-sm me-2">
                             <i class="bi bi-send me-1"></i>Forward to ED
                         </button>
                     </form>
+                {% endif %}
+                
                 <a href="{% url 'budget_list' %}" class="btn btn-light btn-sm">
                     <i class="bi bi-arrow-left me-1"></i>Back to List
                 </a>
             </div>
+        </div>
+        <!-- In budget_detail.html, after the header buttons -->
+        <div class="mt-2">
+            {% if budget.status == 'draft' and request.user == budget.created_by %}
+                <form method="post" action="{% url 'budget_submit' budget_id=budget.budget_id %}" style="display: inline;">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-warning">
+                        <i class="bi bi-send me-2"></i>Submit for Approval
+                    </button>
+                </form>
+            {% endif %}
+            
+            {% if budget.status == 'submitted' and request.user.office in 'assistant_general_manager,general_manager,executive_director' %}
+                <a href="{% url 'budget_approve' budget_id=budget.budget_id %}" class="btn btn-success">
+                    <i class="bi bi-check-circle me-2"></i>Review & Approve
+                </a>
+            {% endif %}
         </div>
         <div class="card-body">
             <!-- Budget Summary -->
@@ -162,6 +180,13 @@
                             </div>
                         </div>
                     </div>
+
+                    <div class="col-md-4 text-end">
+                        <span class="badge {% if budget.status == 'draft' %}bg-secondary{% elif budget.status == 'submitted' %}bg-warning{% elif budget.status == 'approved' %}bg-success{% else %}bg-danger{% endif %} p-2">
+                            {{ budget.get_status_display }}
+                        </span>
+                    </div>
+
                     <div class="col-md-4">
                         <div class="text-end">
                             <div style="font-size: 1.1rem; color: #003087;">Total Budget</div>

@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+
+{% block page_title %}{{ page_title|default:'Approve Budget' }}{% endblock %}
+
+{% block content %}
+<div class="card">
+  <div class="card-header">
+    <h5 class="card-title mb-0">Approve Budget: {{ budget.budget_code }}</h5>
+  </div>
+  <div class="card-body">
+    <p><strong>Budget Head:</strong> {{ budget.budget_head }}</p>
+    <p><strong>Department:</strong> {{ budget.get_department_display }}</p>
+    <p><strong>Total Amount:</strong> {{ budget.total_amount }}</p>
+    <p><strong>Status:</strong> {{ budget.status }}</p>
+
+    <form method="post">
+      {% csrf_token %}
+      <div class="mb-3">
+        <label for="rejection_reason" class="form-label">Rejection Reason (if rejecting)</label>
+        <textarea name="rejection_reason" id="rejection_reason" class="form-control" rows="3"></textarea>
+      </div>
+      <button type="submit" name="action" value="approve" class="btn btn-success">Approve</button>
+      <button type="submit" name="action" value="reject" class="btn btn-danger ms-2">Reject</button>
+      <a href="{% url 'budget_detail' budget_id=budget.budget_id %}" class="btn btn-secondary ms-2">Cancel</a>
+    </form>
+  </div>
+</div>
+{% endblock %}
