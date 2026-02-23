@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Project, Contractor, ProjectStage, ProgressReport, ProjectDocument, TechnicalReview, BOQItem, PaymentCertificate
+from .models import Project, Contractor, ProjectStage, ProgressReport, ProjectDocument, TechnicalReview, BOQItem, PaymentCertificate, Budget, BudgetItem, ProjectBudgetAllocation
 
 @admin.register(Contractor)
 class ContractorAdmin(admin.ModelAdmin):
@@ -89,3 +89,25 @@ class PaymentCertificateAdmin(admin.ModelAdmin):
     list_filter = ['certificate_date']
     search_fields = ['certificate_no', 'project__project_id']
     readonly_fields = ['certificate_id', 'created_at', 'updated_at']
+
+@admin.register(Budget)
+class BudgetAdmin(admin.ModelAdmin):
+    list_display = ['budget_code', 'budget_head', 'department', 'year', 'budget_type', 'total_amount']
+    list_filter = ['year', 'department', 'budget_type']
+    search_fields = ['budget_code', 'budget_head']
+    readonly_fields = ['budget_id', 'created_at', 'updated_at']
+
+@admin.register(BudgetItem)
+class BudgetItemAdmin(admin.ModelAdmin):
+    list_display = ['ctr', 'expenditure_description', 'section', 'proposed_amount']
+    list_filter = ['section', 'budget__department']
+    search_fields = ['ctr', 'expenditure_description']
+    readonly_fields = ['item_id', 'created_at']
+
+@admin.register(ProjectBudgetAllocation)
+class ProjectBudgetAllocationAdmin(admin.ModelAdmin):
+    list_display = ['project', 'budget', 'allocated_amount', 'remaining_balance']
+    list_filter = ['budget__department', 'budget__year']
+    search_fields = ['project__project_id', 'budget__budget_code']
+    readonly_fields = ['allocation_id', 'created_at', 'updated_at']
+    raw_id_fields = ['project', 'budget']

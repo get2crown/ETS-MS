@@ -15,7 +15,7 @@
                 </h5>
             </div>
             <div class="card-body">
-                <form method="post">
+                <form method="post" id="projectForm">
                     {% csrf_token %}
                     {{ form|crispy }}
                     <div class="mt-4">
@@ -23,7 +23,7 @@
                             <i class="bi bi-save me-2"></i>
                             {% if form.instance.pk %}Update{% else %}Create{% endif %} Project
                         </button>
-                        <a href="{% if form.instance.pk %}{% url 'project_detail' form.instance.pk %}{% else %}{% url 'project_list' %}{% endif %}" 
+                        <a href="{% if form.instance.pk %}{% url 'project_detail' form.instance.project_id %}{% else %}{% url 'project_list' %}{% endif %}" 
                            class="btn btn-outline-secondary ms-2">
                             Cancel
                         </a>
@@ -33,4 +33,60 @@
         </div>
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const departmentSelect = document.getElementById('id_department');
+    const budgetSelect = document.getElementById('id_budget');
+    
+    if (departmentSelect && budgetSelect) {
+        // Store all options
+        const allOptions = Array.from(budgetSelect.querySelectorAll('option')).map(opt => ({
+            value: opt.value,
+            text: opt.textContent,
+            department: opt.getAttribute('data-department'),
+            element: opt
+        }));
+        
+        function filterBudgets() {
+            const selectedDepartment = departmentSelect.value;
+            
+            allOptions.forEach(option => {
+                if (option.value === '') {
+                    // Always show empty option
+                    option.element.style.display = 'block';
+                } else if (option.department === selectedDepartment) {
+                    // Show matching options
+                    option.element.style.display = 'block';
+                } else {
+                    // Hide non-matching options
+                    option.element.style.display = 'none';
+                }
+            });
+            
+            // Clear budget selection if it doesn't match the new department
+            const currentBudget = budgetSelect.value;
+            if (currentBudget) {
+                const selectedOption = allOptions.find(opt => opt.value === currentBudget);
+                if (selectedOption && selectedOption.department && selectedOption.department !== selectedDepartment) {
+                    budgetSelect.value = '';
+                }
+            }
+        }
+        
+        // Filter on department change
+        departmentSelect.addEventListener('change', filterBudgets);
+        
+        // Initial filter
+        filterBudgets();
+    }
+});
+</script>
+
+<style>
+    .form-control:focus {
+        border-color: var(--npa-blue);
+        box-shadow: 0 0 0 0.2rem rgba(0, 48, 135, 0.25);
+    }
+</style>
 {% endblock %}

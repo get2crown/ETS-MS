@@ -339,6 +339,14 @@
                 </a>
                 {% endif %}
                 
+                {% if perms.projects.view_project %}
+                <a class="nav-link {% if 'budgets' in request.path %}active{% endif %}" 
+                   href="{% url 'budget_list' %}">
+                    <i class="bi bi-wallet2"></i>
+                    <span>Budgets</span>
+                </a>
+                {% endif %}
+                
                 {% if perms.approvals.view_approvalworkflow %}
                 <a class="nav-link {% if 'approvals' in request.path %}active{% endif %}" 
                    href="{% url 'approval_list' %}">

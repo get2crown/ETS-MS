@@ -3,11 +3,12 @@ from django.contrib.auth import login, authenticate
 from django.contrib.auth.views import LoginView
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.decorators import login_required
-from django.views.generic import ListView, CreateView, UpdateView
+from django.views.generic import ListView, CreateView, UpdateView, DeleteView
 from django.urls import reverse_lazy
 from django.contrib import messages
 from .models import User
 from .forms import CustomUserCreationForm, UserProfileForm, PinForm
+from projects.permissions import ProjectPermissions
 
 # Custom Login View with NPA branding
 class CustomLoginView(LoginView):
@@ -85,14 +86,19 @@ def settings_view(request):
 # User Management Views (Admin only)
 class UserListView(LoginRequiredMixin, ListView):
     model = User
-    template_name = 'users/user_list.html'
+    template_name = 'accounts/user_list.html'
     context_object_name = 'users'
     
+    def dispatch(self, request, *args, **kwargs):
+        # Check if user can manage users based on role
+        if not ProjectPermissions.can_manage_users(request.user):
+            messages.error(request, "You don't have permission to manage users.")
+            return redirect('dashboard')
+        return super().dispatch(request, *args, **kwargs)
+    
     def get_queryset(self):
-        # Only show users if the current user is admin or management
-        if self.request.user.is_superuser or self.request.user.office in ['executive_director', 'general_manager']:
-            return User.objects.all().order_by('-date_joined')
-        return User.objects.none()
+        # Get users visible to current user based on their management authority
+        return ProjectPermissions.get_visible_users(self.request.user)
     
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -102,12 +108,12 @@ class UserListView(LoginRequiredMixin, ListView):
 class UserCreateView(LoginRequiredMixin, CreateView):
     model = User
     form_class = CustomUserCreationForm
-    template_name = 'users/user_form.html'
+    template_name = 'accounts/user_form.html'
     success_url = reverse_lazy('user_list')
     
     def dispatch(self, request, *args, **kwargs):
-        # Only allow admin and management to create users
-        if not (request.user.is_superuser or request.user.office in ['executive_director', 'general_manager']):
+        # Only allow users with management authority to create users
+        if not ProjectPermissions.can_manage_users(request.user):
             messages.error(request, "You don't have permission to create users.")
             return redirect('dashboard')
         return super().dispatch(request, *args, **kwargs)
@@ -119,6 +125,37 @@ class UserCreateView(LoginRequiredMixin, CreateView):
         user.save()
         messages.success(self.request, f'User {user.username} created successfully!')
         return super().form_valid(form)
+
+class UserUpdateView(LoginRequiredMixin, UpdateView):
+    model = User
+    form_class = CustomUserCreationForm
+    template_name = 'accounts/user_form.html'
+    success_url = reverse_lazy('user_list')
+    
+    def dispatch(self, request, *args, **kwargs):
+        if not ProjectPermissions.can_manage_users(request.user):
+            messages.error(request, "You don't have permission to edit users.")
+            return redirect('dashboard')
+        return super().dispatch(request, *args, **kwargs)
+    
+    def form_valid(self, form):
+        messages.success(self.request, f'User {form.instance.username} updated successfully!')
+        return super().form_valid(form)
+
+class UserDeleteView(LoginRequiredMixin, DeleteView):
+    model = User
+    template_name = 'accounts/user_confirm_delete.html'
+    success_url = reverse_lazy('user_list')
+    
+    def dispatch(self, request, *args, **kwargs):
+        if not ProjectPermissions.can_manage_users(request.user):
+            messages.error(request, "You don't have permission to delete users.")
+            return redirect('dashboard')
+        return super().dispatch(request, *args, **kwargs)
+    
+    def delete(self, request, *args, **kwargs):
+        messages.success(request, f'User has been deleted successfully!')
+        return super().delete(request, *args, **kwargs)
 
 # Password Change View
 @login_required

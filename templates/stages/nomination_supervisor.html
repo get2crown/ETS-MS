@@ -15,21 +15,84 @@
         border-radius: 5px;
         margin-top: 10px;
     }
-    .badge-pending {
-        background-color: #ffc107;
-        color: #000;
+    .search-box {
+        position: relative;
+        margin-bottom: 15px;
     }
-    .badge-approved {
-        background-color: #28a745;
-        color: #fff;
+    .search-results {
+        position: absolute;
+        top: 100%;
+        left: 0;
+        right: 0;
+        background: white;
+        border: 1px solid #ddd;
+        border-top: none;
+        border-radius: 0 0 4px 4px;
+        max-height: 300px;
+        overflow-y: auto;
+        z-index: 1000;
+        display: none;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
     }
-    select[multiple] {
-        min-height: 200px;
+    .search-results.show {
+        display: block;
+    }
+    .search-result-item {
+        padding: 10px 15px;
+        cursor: pointer;
+        border-bottom: 1px solid #f0f0f0;
+        transition: background-color 0.2s;
+    }
+    .search-result-item:hover {
+        background-color: #f5f5f5;
+    }
+    .selected-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background-color: #e7f3ff;
+        border: 1px solid #91d5ff;
+        border-radius: 4px;
+        padding: 6px 12px;
+        margin: 4px;
+        font-size: 0.9rem;
+    }
+    .selected-item .remove-btn {
+        background: none;
+        border: none;
+        color: #d32f2f;
+        cursor: pointer;
+        font-size: 1.2rem;
+        padding: 0;
+        line-height: 1;
+    }
+    .selected-item .remove-btn:hover {
+        color: #b71c1c;
+    }
+    .selected-items-container {
+        min-height: 45px;
+        background-color: #fafafa;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+        padding: 8px;
+        margin-top: 10px;
     }
     .help-text {
         font-size: 0.85rem;
         color: #6c757d;
         margin-top: 5px;
+    }
+    .section-title {
+        font-weight: 600;
+        color: #333;
+        margin-top: 20px;
+        margin-bottom: 10px;
+        padding-bottom: 5px;
+        border-bottom: 2px solid #003087;
+    }
+    .input-group-text {
+        background-color: #f8f9fa;
+        border: 1px solid #ddd;
     }
 </style>
 {% endblock %}
@@ -46,13 +109,17 @@
                 <div class="card-body">
                     <div class="alert alert-info">
                         <i class="bi bi-info-circle me-2"></i>
-                        <strong>Note:</strong> Only Principal Managers and above can nominate personnel.
-                        You can select multiple people for each role. Hold Ctrl (or Cmd on Mac) to select multiple.
+                        <strong>Note:</strong> Search and select personnel using the search boxes below.
+                        Click the "Add" button to add them to the nomination list.
                         Nominations require GM and ED approval.
                     </div>
                     
-                    <form method="post">
+                    <form method="post" id="nominationForm">
                         {% csrf_token %}
+                        
+                        <!-- Hidden fields for selected IDs -->
+                        <input type="hidden" name="project_managers" id="selectedManagers" value="">
+                        <input type="hidden" name="supervisors" id="selectedSupervisors" value="">
                         
                         <div class="row mb-3">
                             <div class="col-md-12">
@@ -65,52 +132,52 @@
                             </div>
                         </div>
                         
-                        <div class="row">
-                            <div class="col-md-6">
-                                <div class="card nomination-card">
-                                    <div class="card-header bg-light">
-                                        <h6 class="mb-0"><i class="bi bi-person-badge me-2"></i>Project Managers</h6>
-                                    </div>
-                                    <div class="card-body">
-                                        <select name="project_managers" multiple class="form-control">
-                                            {% for user in form.fields.project_managers.queryset %}
-                                            <option value="{{ user.id }}">
-                                                {{ user.get_full_name }} - {{ user.get_office_display }} 
-                                                ({{ user.get_department_display }})
-                                            </option>
-                                            {% endfor %}
-                                        </select>
-                                        <div class="help-text">
-                                            Hold Ctrl/Cmd to select multiple. Currently approved managers are excluded.
-                                        </div>
-                                    </div>
-                                </div>
+                        <!-- Project Managers Section -->
+                        <div class="section-title">
+                            <i class="bi bi-person-badge me-2"></i>Project Managers
+                        </div>
+                        <div class="search-box">
+                            <div class="input-group">
+                                <input type="text" class="form-control" id="managerSearch" 
+                                       placeholder="Search by name, office, or department..."
+                                       autocomplete="off">
+                                <button type="button" class="btn btn-outline-primary" id="addManagerBtn" disabled>
+                                    <i class="bi bi-plus-circle me-1"></i>Add to Managers
+                                </button>
                             </div>
-                            
-                            <div class="col-md-6">
-                                <div class="card nomination-card">
-                                    <div class="card-header bg-light">
-                                        <h6 class="mb-0"><i class="bi bi-person-workspace me-2"></i>Project Supervisors</h6>
-                                    </div>
-                                    <div class="card-body">
-                                        <select name="supervisors" multiple class="form-control">
-                                            {% for user in form.fields.supervisors.queryset %}
-                                            <option value="{{ user.id }}">
-                                                {{ user.get_full_name }} - {{ user.get_office_display }} 
-                                                ({{ user.get_department_display }})
-                                            </option>
-                                            {% endfor %}
-                                        </select>
-                                        <div class="help-text">
-                                            Hold Ctrl/Cmd to select multiple. Currently approved supervisors are excluded.
-                                        </div>
-                                    </div>
-                                </div>
+                            <div class="search-results" id="managerResults"></div>
+                        </div>
+                        <div class="selected-items-container" id="selectedManagersList">
+                            <span class="text-muted small">No managers selected yet</span>
+                        </div>
+                        <div class="help-text">
+                            Type to search available managers, then click "Add to Managers" to add them.
+                        </div>
+                        
+                        <!-- Project Supervisors Section -->
+                        <div class="section-title">
+                            <i class="bi bi-person-workspace me-2"></i>Project Supervisors
+                        </div>
+                        <div class="search-box">
+                            <div class="input-group">
+                                <input type="text" class="form-control" id="supervisorSearch" 
+                                       placeholder="Search by name, office, or department..."
+                                       autocomplete="off">
+                                <button type="button" class="btn btn-outline-primary" id="addSupervisorBtn" disabled>
+                                    <i class="bi bi-plus-circle me-1"></i>Add to Supervisors
+                                </button>
                             </div>
+                            <div class="search-results" id="supervisorResults"></div>
+                        </div>
+                        <div class="selected-items-container" id="selectedSupervisorsList">
+                            <span class="text-muted small">No supervisors selected yet</span>
+                        </div>
+                        <div class="help-text">
+                            Type to search available supervisors, then click "Add to Supervisors" to add them.
                         </div>
                         
                         <div class="mt-4">
-                            <button type="submit" class="btn btn-primary">
+                            <button type="submit" class="btn btn-primary" id="submitBtn">
                                 <i class="bi bi-send me-2"></i>Submit Nominations
                             </button>
                             <a href="{% url 'nomination_list' project_id=project.project_id %}" 
@@ -147,10 +214,10 @@
                         {% else %}
                             <p class="text-muted">None approved yet</p>
                         {% endif %}
-                        
-                        <hr>
-                        
-                        <h6 class="mb-2">Supervisors:</h6>
+                    </div>
+                    
+                    <div class="approved-list mt-3">
+                        <h6 class="mb-2">Project Supervisors:</h6>
                         {% if approved_sups %}
                             {% for sup in approved_sups %}
                             <div class="mb-2 p-2 border-bottom">
@@ -168,4 +235,159 @@
         </div>
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const availableManagers = {{ available_managers_json|safe }};
+    const availableSupervisors = {{ available_supervisors_json|safe }};
+    
+    // Format user display name
+    function formatUserName(user) {
+        const office = user.office || 'N/A';
+        return `${user.first_name} ${user.last_name} - ${office}`;
+    }
+    
+    // Set up manager search
+    setupSearch('managerSearch', 'managerResults', 'addManagerBtn', availableManagers, 'manager');
+    
+    // Set up supervisor search
+    setupSearch('supervisorSearch', 'supervisorResults', 'addSupervisorBtn', availableSupervisors, 'supervisor');
+    
+    function setupSearch(searchId, resultsId, addBtnId, users, type) {
+        const searchInput = document.getElementById(searchId);
+        const resultsDiv = document.getElementById(resultsId);
+        const addBtn = document.getElementById(addBtnId);
+        const selectedIdsField = type === 'manager' ? 'selectedManagers' : 'selectedSupervisors';
+        const selectedListId = type === 'manager' ? 'selectedManagersList' : 'selectedSupervisorsList';
+        let currentSelection = null;
+        
+        searchInput.addEventListener('input', function() {
+            const query = this.value.toLowerCase().trim();
+            
+            if (!query) {
+                resultsDiv.classList.remove('show');
+                addBtn.disabled = true;
+                currentSelection = null;
+                return;
+            }
+            
+            // Filter users by search query
+            const filtered = users.filter(user => {
+                const fullName = `${user.first_name} ${user.last_name}`.toLowerCase();
+                const office = (user.office || '').toLowerCase();
+                return fullName.includes(query) || office.includes(query);
+            });
+            
+            if (filtered.length === 0) {
+                resultsDiv.innerHTML = '<div class="search-result-item text-muted">No results found</div>';
+                resultsDiv.classList.add('show');
+                addBtn.disabled = true;
+                return;
+            }
+            
+            // Display results
+            resultsDiv.innerHTML = '';
+            filtered.forEach(user => {
+                const item = document.createElement('div');
+                item.className = 'search-result-item';
+                item.innerHTML = `
+                    <div>
+                        <strong>${user.first_name} ${user.last_name}</strong><br>
+                        <small class="text-muted">${user.office || 'N/A'}</small>
+                    </div>
+                `;
+                item.addEventListener('click', function() {
+                    currentSelection = user;
+                    searchInput.value = formatUserName(user);
+                    resultsDiv.classList.remove('show');
+                    addBtn.disabled = false;
+                });
+                resultsDiv.appendChild(item);
+            });
+            
+            resultsDiv.classList.add('show');
+        });
+        
+        // Handle add button
+        addBtn.addEventListener('click', function(e) {
+            e.preventDefault();
+            if (currentSelection) {
+                addSelectedUser(currentSelection, type);
+                searchInput.value = '';
+                resultsDiv.classList.remove('show');
+                addBtn.disabled = true;
+                currentSelection = null;
+            }
+        });
+        
+        // Close results when clicking outside
+        document.addEventListener('click', function(e) {
+            if (!searchInput.contains(e.target) && !resultsDiv.contains(e.target)) {
+                resultsDiv.classList.remove('show');
+            }
+        });
+    }
+    
+    function addSelectedUser(user, type) {
+        const selectedIdsField = type === 'manager' ? 'selectedManagers' : 'selectedSupervisors';
+        const selectedListId = type === 'manager' ? 'selectedManagersList' : 'selectedSupervisorsList';
+        const hiddenField = document.getElementById(selectedIdsField);
+        const selectedList = document.getElementById(selectedListId);
+        
+        // Get current selected IDs
+        const currentIds = hiddenField.value ? hiddenField.value.split(',').map(Number) : [];
+        
+        // Check if already selected
+        if (currentIds.includes(user.id)) {
+            alert('This person is already selected.');
+            return;
+        }
+        
+        // Add new ID
+        currentIds.push(user.id);
+        hiddenField.value = currentIds.join(',');
+        
+        // Update display
+        updateSelectedDisplay(type);
+    }
+    
+    function updateSelectedDisplay(type) {
+        const selectedIdsField = type === 'manager' ? 'selectedManagers' : 'selectedSupervisors';
+        const selectedListId = type === 'manager' ? 'selectedManagersList' : 'selectedSupervisorsList';
+        const users = type === 'manager' ? availableManagers : availableSupervisors;
+        const hiddenField = document.getElementById(selectedIdsField);
+        const selectedList = document.getElementById(selectedListId);
+        
+        const selectedIds = hiddenField.value ? hiddenField.value.split(',').map(Number) : [];
+        
+        if (selectedIds.length === 0) {
+            selectedList.innerHTML = '<span class="text-muted small">No items selected yet</span>';
+            return;
+        }
+        
+        selectedList.innerHTML = '';
+        selectedIds.forEach(id => {
+            const user = users.find(u => u.id === id);
+            if (user) {
+                const tag = document.createElement('span');
+                tag.className = 'selected-item';
+                tag.innerHTML = `
+                    <span>${user.first_name} ${user.last_name}</span>
+                    <button type="button" class="remove-btn" onclick="removeSelected('${selectedIdsField}', ${id}, '${type}')">
+                        ×
+                    </button>
+                `;
+                selectedList.appendChild(tag);
+            }
+        });
+    }
+    
+    window.removeSelected = function(fieldId, userId, type) {
+        const field = document.getElementById(fieldId);
+        const ids = field.value.split(',').map(Number).filter(id => id !== userId);
+        field.value = ids.join(',');
+        updateSelectedDisplay(type);
+    };
+});
+</script>
 {% endblock %}

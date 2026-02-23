@@ -98,6 +98,24 @@
                 <a href="{% url 'budget_items' budget_id=budget.budget_id %}" class="btn btn-light btn-sm me-2">
                     <i class="bi bi-pencil-square me-1"></i>Edit Items
                 </a>
+                    <form method="post" action="{% url 'budget_forward_agm' budget_id=budget.budget_id %}" style="display:inline;">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-warning btn-sm me-2">
+                            <i class="bi bi-send me-1"></i>Forward to AGM
+                        </button>
+                    </form>
+                    <form method="post" action="{% url 'budget_forward_gm' budget_id=budget.budget_id %}" style="display:inline;">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-info btn-sm me-2">
+                            <i class="bi bi-send me-1"></i>Forward to GM
+                        </button>
+                    </form>
+                    <form method="post" action="{% url 'budget_forward_ed' budget_id=budget.budget_id %}" style="display:inline;">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-success btn-sm me-2">
+                            <i class="bi bi-send me-1"></i>Forward to ED
+                        </button>
+                    </form>
                 <a href="{% url 'budget_list' %}" class="btn btn-light btn-sm">
                     <i class="bi bi-arrow-left me-1"></i>Back to List
                 </a>

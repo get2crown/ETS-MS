@@ -5,6 +5,9 @@ from django.views.generic import ListView, DetailView, CreateView, UpdateView
 from django.urls import reverse_lazy
 from django.contrib import messages
 from django.db.models import Q
+from django.http import FileResponse
+import json
+from decimal import Decimal
 from .models import User, PaymentCertificate, Project, ProjectStage, ProjectDocument, ProgressReport, Contractor, BOQItem
 from .forms import ProjectForm, ProjectStageForm, ProjectDocumentForm, ProgressReportForm, SiteInspectionForm, ProjectProposalForm, ContractAwardForm, DueDiligenceForm, PaymentCertificateForm, ProjectNominationForm
 from django.utils import timezone
@@ -12,6 +15,7 @@ from .forms import ContractorForm, BudgetForm
 from django.db.models import Sum
 from .models import Budget, BudgetItem, ProjectBudgetAllocation
 from django.urls import reverse  # Add this line
+from .permissions import ProjectPermissions, ProjectAccessMixin, project_access_required
 
 # projects/views.py
 from django.http import JsonResponse
@@ -70,7 +74,7 @@ def dashboard_view(request):
     return render(request, 'dashboard/dashboard.html', context)
 
 
-@login_required
+@project_access_required
 def nomination_list_view(request, project_id):
     """View all nominations for a project"""
     project = get_object_or_404(Project, project_id=project_id)
@@ -102,7 +106,7 @@ def nomination_list_view(request, project_id):
     return render(request, 'stages/nomination_list.html', context)
 
 
-@login_required
+@project_access_required
 def delete_nomination_view(request, nomination_id):
     """Delete a nomination (only if pending)"""
     nomination = get_object_or_404(ProjectNomination, nomination_id=nomination_id)
@@ -157,9 +161,21 @@ def nomination_supervisor_view(request, project_id, stage_id):
         form = ProjectNominationForm(request.POST, project=project)
         
         if form.is_valid():
-            pms = form.cleaned_data.get('project_managers')
-            sups = form.cleaned_data.get('supervisors')
+            pms_str = form.cleaned_data.get('project_managers', '')
+            sups_str = form.cleaned_data.get('supervisors', '')
             project_location = form.cleaned_data.get('project_location')
+            
+            # Convert comma-separated IDs to User objects
+            pms = []
+            sups = []
+            
+            if pms_str:
+                pm_ids = [int(id.strip()) for id in pms_str.split(',') if id.strip()]
+                pms = User.objects.filter(id__in=pm_ids)
+            
+            if sups_str:
+                sup_ids = [int(id.strip()) for id in sups_str.split(',') if id.strip()]
+                sups = User.objects.filter(id__in=sup_ids)
             
             # Get GM and ED users for notification
             gm_users = User.objects.filter(
@@ -232,6 +248,8 @@ def nomination_supervisor_view(request, project_id, stage_id):
         'stage': stage,
         'approved_pms': approved_pms,
         'approved_sups': approved_sups,
+        'available_managers_json': json.dumps(form.available_managers),
+        'available_supervisors_json': json.dumps(form.available_supervisors),
         'page_title': 'Nominate Project Personnel',
     }
     return render(request, 'stages/nomination_supervisor.html', context)
@@ -446,6 +464,52 @@ def budget_detail_view(request, budget_id):
     }
     return render(request, 'budgets/budget_detail.html', context)
 
+
+@login_required
+def budget_forward_agm(request, budget_id):
+    budget = get_object_or_404(Budget, budget_id=budget_id)
+    # Notify Assistant General Managers (AGM)
+    recipients = User.objects.filter(office='assistant_general_manager')
+    for r in recipients:
+        Notification.objects.create(
+            user=r,
+            title=f"Budget Forwarded for AGM - {budget.budget_code}",
+            message=f"{request.user.get_full_name()} forwarded budget {budget.budget_code} for AGM approval.",
+            link=reverse('budget_detail', kwargs={'budget_id': budget.budget_id})
+        )
+    messages.success(request, 'Budget forwarded to AGM for approval.')
+    return redirect('budget_detail', budget_id=budget.budget_id)
+
+
+@login_required
+def budget_forward_gm(request, budget_id):
+    budget = get_object_or_404(Budget, budget_id=budget_id)
+    recipients = User.objects.filter(office='general_manager')
+    for r in recipients:
+        Notification.objects.create(
+            user=r,
+            title=f"Budget Forwarded for GM - {budget.budget_code}",
+            message=f"{request.user.get_full_name()} forwarded budget {budget.budget_code} for GM approval.",
+            link=reverse('budget_detail', kwargs={'budget_id': budget.budget_id})
+        )
+    messages.success(request, 'Budget forwarded to GM for approval.')
+    return redirect('budget_detail', budget_id=budget.budget_id)
+
+
+@login_required
+def budget_forward_ed(request, budget_id):
+    budget = get_object_or_404(Budget, budget_id=budget_id)
+    recipients = User.objects.filter(office='executive_director')
+    for r in recipients:
+        Notification.objects.create(
+            user=r,
+            title=f"Budget Forwarded for ED - {budget.budget_code}",
+            message=f"{request.user.get_full_name()} forwarded budget {budget.budget_code} for ED approval.",
+            link=reverse('budget_detail', kwargs={'budget_id': budget.budget_id})
+        )
+    messages.success(request, 'Budget forwarded to ED for final approval.')
+    return redirect('budget_detail', budget_id=budget.budget_id)
+
 @login_required
 def budget_items_view(request, budget_id):
     budget = get_object_or_404(Budget, budget_id=budget_id)
@@ -573,31 +637,11 @@ class ProjectListView(LoginRequiredMixin, ListView):
     paginate_by = 10
     
     def get_queryset(self):
-        user = self.request.user
+        from projects.permissions import ProjectPermissions
         queryset = super().get_queryset()
         
-        # Filter based on user role
-        if user.office == 'executive_director':
-            pass  # Show all projects
-        elif user.office == 'general_manager':
-            queryset = queryset.filter(
-                Q(status__in=['submitted', 'under_review', 'approved', 'in_progress']) |
-                Q(created_by=user)
-            )
-        elif user.office in ['assistant_general_manager', 'chief_port_engineer', 'unit_head']:
-            queryset = queryset.filter(
-                Q(created_by__department=user.department) |
-                Q(created_by=user) |
-                Q(project_manager=user) |
-                Q(supervisor=user)
-            )
-        else:  # Engineers
-            queryset = queryset.filter(
-                Q(created_by=user) |
-                Q(project_manager=user) |
-                Q(supervisor=user) |
-                Q(stages__assigned_to=user)
-            ).distinct()
+        # Use permission system to filter projects
+        queryset = ProjectPermissions.get_visible_projects(self.request.user)
         
         # Apply filters from GET parameters
         status = self.request.GET.get('status')
@@ -622,7 +666,7 @@ class ProjectListView(LoginRequiredMixin, ListView):
         return context
 
 # Project Detail View
-class ProjectDetailView(LoginRequiredMixin, DetailView):
+class ProjectDetailView(ProjectAccessMixin, LoginRequiredMixin, DetailView):
     model = Project
     template_name = 'projects/project_detail.html'
     context_object_name = 'project'
@@ -635,6 +679,15 @@ class ProjectDetailView(LoginRequiredMixin, DetailView):
         # Look up by project_id instead of pk
         project_id = self.kwargs.get('project_id') or self.kwargs.get('pk')
         return get_object_or_404(Project, project_id=project_id)
+    
+    def dispatch(self, request, *args, **kwargs):
+        # Check permission before rendering
+        project = self.get_object()
+        visible_projects = ProjectPermissions.get_visible_projects(request.user)
+        if project not in visible_projects:
+            messages.error(request, "You don't have permission to view this project.")
+            return redirect('project_list')
+        return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -662,6 +715,84 @@ class ProjectDetailView(LoginRequiredMixin, DetailView):
         })
         return context
 
+@project_access_required
+def project_dashboard(request, project_id):
+    """Project Dashboard - displays comprehensive project information"""
+    project = get_object_or_404(Project, project_id=project_id)
+    
+    # Get all stages ordered by order
+    stages = project.stages.all().order_by('order')
+    
+    # Get current stage (the latest non-completed or the latest one)
+    current_stage = stages.filter(status__in=['in_progress', 'pending']).first() or stages.last()
+    
+    # Get all documents grouped by type
+    documents = project.documents.all().order_by('-uploaded_at')
+    # Split project documents into progress-report docs and other docs
+    project_progress_docs = documents.filter(document_type='progress_report')
+    project_other_docs = documents.exclude(document_type='progress_report')
+
+    # Documents attached to stages (stage.document)
+    stage_documents = []
+    progress_stage_documents = []
+    for stage in stages:
+        if getattr(stage, 'document', None):
+            # exclude empty values
+            try:
+                has_file = bool(stage.document.name)
+            except Exception:
+                has_file = False
+            if has_file:
+                if stage.stage_type == 'progress_report':
+                    progress_stage_documents.append({'stage': stage, 'file': stage.document})
+                else:
+                    stage_documents.append({'stage': stage, 'file': stage.document})
+    
+    # Get progress reports
+    progress_reports = project.progress_reports.all().order_by('-report_date')
+    latest_progress = progress_reports.first() if progress_reports else None
+    
+    # Get team members
+    team_members = {
+        'created_by': project.created_by,
+        'project_manager': project.project_manager,
+        'supervisor': project.supervisor,
+        'contractor': project.contractor,
+        'reviewed_by': project.reviewed_by,
+        'approved_by': project.approved_by,
+    }
+    
+    # Get budget information
+    total_budget = project.estimated_budget
+    spent_budget = project.spent_budget
+    remaining_budget = total_budget - spent_budget if total_budget else 0
+    budget_percentage = (spent_budget / total_budget * 100) if total_budget else 0
+    
+    # Get budget allocations
+    budget_allocations = project.budget_allocations.all()
+    
+    context = {
+        'project': project,
+        'stages': stages,
+        'current_stage': current_stage,
+        'documents': documents,
+        'project_other_docs': project_other_docs,
+        'project_progress_docs': project_progress_docs,
+        'stage_documents': stage_documents,
+        'progress_stage_documents': progress_stage_documents,
+        'progress_reports': progress_reports,
+        'latest_progress': latest_progress,
+        'team_members': team_members,
+        'total_budget': total_budget,
+        'spent_budget': spent_budget,
+        'remaining_budget': remaining_budget,
+        'budget_percentage': budget_percentage,
+        'budget_allocations': budget_allocations,
+        'page_title': f'Project Dashboard - {project.project_id}',
+    }
+    
+    return render(request, 'projects/project_dashboard.html', context)
+
 # Project Create View
 class ProjectCreateView(LoginRequiredMixin, CreateView):
     model = Project
@@ -669,9 +800,35 @@ class ProjectCreateView(LoginRequiredMixin, CreateView):
     template_name = 'projects/project_form.html'
     success_url = reverse_lazy('project_list')
     
+    def dispatch(self, request, *args, **kwargs):
+        # All logged-in users can create projects
+        return super().dispatch(request, *args, **kwargs)
+    
     def form_valid(self, form):
         form.instance.created_by = self.request.user
         response = super().form_valid(form)
+        
+        # Handle budget allocation
+        budget = form.cleaned_data.get('budget')
+        if budget:
+            # Set the budget_head field
+            form.instance.budget_head = budget.budget_head
+            form.instance.save()
+            
+            # Create or update ProjectBudgetAllocation
+            allocation, created = ProjectBudgetAllocation.objects.get_or_create(
+                project=self.object,
+                budget=budget,
+                defaults={
+                    'allocated_amount': form.instance.estimated_budget,
+                    'remaining_balance': budget.total_amount - form.instance.estimated_budget
+                }
+            )
+            if not created:
+                # Update existing allocation
+                allocation.allocated_amount = form.instance.estimated_budget
+                allocation.remaining_balance = budget.total_amount - form.instance.estimated_budget
+                allocation.save()
         
         # Create default project stages
         self.create_project_stages(self.object)
@@ -709,7 +866,7 @@ class ProjectCreateView(LoginRequiredMixin, CreateView):
             )
 
 # Project Update View
-class ProjectUpdateView(LoginRequiredMixin, UpdateView):
+class ProjectUpdateView(ProjectAccessMixin, LoginRequiredMixin, UpdateView):
     model = Project
     form_class = ProjectForm
     template_name = 'projects/project_form.html'
@@ -729,18 +886,40 @@ class ProjectUpdateView(LoginRequiredMixin, UpdateView):
     def dispatch(self, request, *args, **kwargs):
         project = self.get_object()
         # Only creator or admin can edit
-        if not (request.user == project.created_by or request.user.is_superuser):
+        if not (request.user == project.created_by or request.user.is_superuser or request.user.office == 'executive_director'):
             messages.error(request, "You don't have permission to edit this project.")
-            return redirect('project_detail', pk=project.pk)
+            return redirect('project_detail', project_id=project.project_id)
         return super().dispatch(request, *args, **kwargs)
     
     def form_valid(self, form):
+        # Handle budget allocation
+        budget = form.cleaned_data.get('budget')
+        if budget:
+            # Set the budget_head field
+            form.instance.budget_head = budget.budget_head
+            form.instance.save()
+            
+            # Create or update ProjectBudgetAllocation
+            allocation, created = ProjectBudgetAllocation.objects.get_or_create(
+                project=self.object,
+                budget=budget,
+                defaults={
+                    'allocated_amount': form.instance.estimated_budget,
+                    'remaining_balance': budget.total_amount - form.instance.estimated_budget
+                }
+            )
+            if not created:
+                # Update existing allocation
+                allocation.allocated_amount = form.instance.estimated_budget
+                allocation.remaining_balance = budget.total_amount - form.instance.estimated_budget
+                allocation.save()
+        
         messages.success(self.request, 'Project updated successfully!')
         return super().form_valid(form)
 
 from .models import DEPARTMENT_CHOICES, PORT_LOCATION_CHOICES, BUDGET_TYPE_CHOICES, BudgetItem
 
-@login_required
+@project_access_required
 def project_budget_view(request, project_id):
     project = get_object_or_404(Project, project_id=project_id)
     
@@ -841,6 +1020,72 @@ def update_stage(request, project_id, stage_id):
         'page_title': f'Update {stage.get_stage_type_display()}',
     }
     return render(request, 'projects/stage_form.html', context)
+
+@login_required
+def download_stage_file(request, project_id, stage_id):
+    """Download a file from a project stage"""
+    project = get_object_or_404(Project, project_id=project_id)
+    stage = get_object_or_404(ProjectStage, stage_id=stage_id, project=project)
+    
+    # Check permission
+    if not (request.user == stage.assigned_to or 
+            request.user == project.created_by or 
+            request.user.office in ['executive_director', 'general_manager'] or
+            request.user in [stage.approved_by, project.project_manager]):
+        messages.error(request, "You don't have permission to download this file.")
+        return redirect('project_detail', project_id=project_id)
+    
+    if not stage.document:
+        messages.error(request, "No file attached to this stage.")
+        return redirect('project_detail', project_id=project_id)
+    
+    file_path = stage.document.path
+    file_name = stage.document.name.split('/')[-1]
+    
+    try:
+        return FileResponse(
+            open(file_path, 'rb'),
+            as_attachment=True,
+            filename=file_name
+        )
+    except FileNotFoundError:
+        messages.error(request, "File not found.")
+        return redirect('project_detail', project_id=project_id)
+
+@login_required
+def delete_stage_file(request, project_id, stage_id):
+    """Delete a file from a project stage"""
+    project = get_object_or_404(Project, project_id=project_id)
+    stage = get_object_or_404(ProjectStage, stage_id=stage_id, project=project)
+    
+    # Check permission - only stage assignee, project creator, or executives can delete
+    if not (request.user == stage.assigned_to or 
+            request.user == project.created_by or 
+            request.user.office in ['executive_director', 'general_manager']):
+        messages.error(request, "You don't have permission to delete this file.")
+        return redirect('project_detail', project_id=project_id)
+    
+    if not stage.document:
+        messages.error(request, "No file to delete.")
+        return redirect('project_detail', project_id=project_id)
+    
+    if request.method == 'POST':
+        # Delete the file
+        if stage.document.name:
+            stage.document.delete()
+        stage.is_document_uploaded = False
+        stage.save()
+        messages.success(request, 'File deleted successfully!')
+        return redirect('update_stage', project_id=project_id, stage_id=stage_id)
+    
+    # GET request - show confirmation
+    context = {
+        'project': project,
+        'stage': stage,
+        'file_name': stage.document.name.split('/')[-1] if stage.document else '',
+        'page_title': f'Delete File - {stage.get_stage_type_display()}',
+    }
+    return render(request, 'projects/stage_delete_file.html', context)
 
 # Project Documents
 @login_required
@@ -964,19 +1209,19 @@ def complete_project(request, project_id):
     messages.success(request, 'Project marked as completed!')
     return redirect('project_detail', pk=project_id)
 
-@login_required
+@project_access_required
 def site_inspection_view(request, project_id, stage_id):
     return stage_specific_view(request, project_id, stage_id, 
                               'site_inspection', SiteInspectionForm,
                               'stages/site_inspection.html')
 
-@login_required
+@project_access_required
 def project_proposal_view(request, project_id, stage_id):
     return stage_specific_view(request, project_id, stage_id,
                               'project_proposal', ProjectProposalForm,
                               'stages/project_proposal.html')
 
-@login_required
+@project_access_required
 def contract_award_view(request, project_id, stage_id):
     project = get_object_or_404(Project, project_id=project_id)
     stage = get_object_or_404(ProjectStage, stage_id=stage_id, project=project)
@@ -1069,7 +1314,7 @@ from decimal import Decimal
 import json
 from django.core.serializers.json import DjangoJSONEncoder
 
-@login_required
+@project_access_required
 def boq_beme_view(request, project_id, stage_id):
     project = get_object_or_404(Project, project_id=project_id)
     stage = get_object_or_404(ProjectStage, stage_id=stage_id, project=project)
@@ -1260,7 +1505,7 @@ def generate_beme_pdf(request, project_id, stage_id):
     
     return render(request, 'stages/beme_pdf_print.html', context)
 
-@login_required
+@project_access_required
 def due_diligence_view(request, project_id, stage_id):
     return stage_specific_view(request, project_id, stage_id,
                               'due_diligence', DueDiligenceForm,
@@ -1304,7 +1549,7 @@ def number_to_words(num):
     
 
 # projects/views.py
-@login_required
+@project_access_required
 def project_certification_view(request, project_id, stage_id):
     project = get_object_or_404(Project, project_id=project_id)
     stage = get_object_or_404(ProjectStage, stage_id=stage_id, project=project)
@@ -1363,7 +1608,7 @@ def project_certification_view(request, project_id, stage_id):
     }
     return render(request, 'stages/payment_certificate.html', context)
 
-@login_required
+@project_access_required
 def certificate_pdf_view(request, project_id, certificate_id):
     project = get_object_or_404(Project, project_id=project_id)
     certificate = get_object_or_404(PaymentCertificate, certificate_id=certificate_id, project=project)

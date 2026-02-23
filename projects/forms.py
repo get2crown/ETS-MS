@@ -1,18 +1,46 @@
 from django import forms
 from django.utils import timezone
-from .models import Project, ProjectStage, ProjectDocument, ProgressReport
+from .models import Project, ProjectStage, ProjectDocument, ProgressReport, Budget
 from django.contrib.auth import get_user_model
 from .models import ProjectStage, BOQItem 
 from .models import Project, PORT_LOCATION_CHOICES, DEPARTMENT_CHOICES
 
 User = get_user_model()
 
+class DepartmentFilteredSelect(forms.Select):
+    """Custom select widget that adds department data attributes to options"""
+    def create_option(self, *args, **kwargs):
+        # Accept flexible signature to support multiple Django versions
+        # value may be passed positionally (args[1]) or as a kwarg 'value'
+        value = kwargs.get('value') if 'value' in kwargs else (args[1] if len(args) > 1 else None)
+
+        option_dict = super().create_option(*args, **kwargs)
+
+        if value:
+            try:
+                # Lookup budget by primary key; be tolerant of types
+                b = Budget.objects.get(pk=value)
+                option_dict.setdefault('attrs', {})['data-department'] = b.department
+            except Exception:
+                # Ignore failures (e.g., value not a valid PK)
+                pass
+
+        return option_dict
+
 class ProjectForm(forms.ModelForm):
+    budget = forms.ModelChoiceField(
+        queryset=Budget.objects.none(),
+        required=True,
+        label='Budget Head',
+        widget=DepartmentFilteredSelect(attrs={'class': 'form-control', 'id': 'id_budget'}),
+        help_text='Select a budget head from your department'
+    )
+    
     class Meta:
         model = Project
         fields = [
             'title', 'description', 'project_type', 'department', 'location', 'other_location',
-            'estimated_budget', 'budget_head', 'proposed_start_date', 'proposed_end_date',
+            'estimated_budget', 'proposed_start_date', 'proposed_end_date',
             'priority'
         ]
         widgets = {
@@ -20,40 +48,60 @@ class ProjectForm(forms.ModelForm):
             'proposed_end_date': forms.DateInput(attrs={'type': 'date', 'class': 'form-control'}),
             'description': forms.Textarea(attrs={'rows': 4, 'placeholder': 'Project description...'}),
             'other_location': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Specify location'}),
-            'budget_head': forms.Select(attrs={'class': 'form-control'}),
         }
         labels = {
             'estimated_budget': 'Estimated Budget (₦)',
-            'budget_head': 'Budget Head',
             'other_location': 'Other Location (specify)',
         }
     
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-         # Filter budget heads based on department selection
-        self.fields['budget_head'].queryset = Budget.objects.none()
+        # Filter budget heads based on department selection
+        self.fields['budget'].queryset = Budget.objects.none()
         
         if 'department' in self.data:
             try:
                 department = self.data.get('department')
-                self.fields['budget_head'].queryset = Budget.objects.filter(
+                self.fields['budget'].queryset = Budget.objects.filter(
                     department=department
                 ).order_by('-year', 'budget_code')
+                # Set the budget field value if editing
+                if self.instance.pk and self.instance.department:
+                    # Get the budget allocation for this project
+                    from .models import ProjectBudgetAllocation
+                    allocation = self.instance.budget_allocations.first()
+                    if allocation:
+                        self.fields['budget'].initial = allocation.budget.id
             except (ValueError, TypeError):
                 pass
         elif self.instance.pk and self.instance.department:
-            self.fields['budget_head'].queryset = Budget.objects.filter(
+            self.fields['budget'].queryset = Budget.objects.filter(
                 department=self.instance.department
             ).order_by('-year', 'budget_code')
+            # Set the budget field value if editing
+            from .models import ProjectBudgetAllocation
+            allocation = self.instance.budget_allocations.first()
+            if allocation:
+                self.fields['budget'].initial = allocation.budget.id
     
     def clean(self):
         cleaned_data = super().clean()
         location = cleaned_data.get('location')
         other_location = cleaned_data.get('other_location')
+        department = cleaned_data.get('department')
+        budget = cleaned_data.get('budget')
         
         # Validate other_location is provided if location is 'other'
         if location == 'other' and not other_location:
             raise forms.ValidationError("Please specify the location when 'Other' is selected")
+        
+        # Validate budget head is selected
+        if not budget:
+            raise forms.ValidationError("You must select a budget head for this project")
+        
+        # Validate budget department matches project department
+        if budget and department and budget.department != department:
+            raise forms.ValidationError("Budget head department must match the project department")
         
         # Dates are now optional, so only validate if both are provided
         start_date = cleaned_data.get('proposed_start_date')
@@ -372,18 +420,16 @@ from .models import ProjectNomination
 from .models import User
 
 class ProjectNominationForm(forms.Form):
-    # Multiple selection fields
-    project_managers = forms.ModelMultipleChoiceField(
-        queryset=User.objects.filter(is_active=True).order_by('last_name'),
+    # Hidden fields to store selected IDs
+    project_managers = forms.CharField(
         required=False,
-        widget=forms.SelectMultiple(attrs={'class': 'form-control', 'size': '8'}),
+        widget=forms.HiddenInput(),
         label="Project Managers"
     )
     
-    supervisors = forms.ModelMultipleChoiceField(
-        queryset=User.objects.filter(is_active=True).order_by('last_name'),
+    supervisors = forms.CharField(
         required=False,
-        widget=forms.SelectMultiple(attrs={'class': 'form-control', 'size': '8'}),
+        widget=forms.HiddenInput(),
         label="Project Supervisors"
     )
     
@@ -411,22 +457,23 @@ class ProjectNominationForm(forms.Form):
                 status='approved'
             ).values_list('nominee_id', flat=True)
             
-            self.fields['project_managers'].queryset = User.objects.filter(
+            # Store available users for use in JS
+            self.available_managers = list(User.objects.filter(
                 is_active=True
             ).exclude(
                 id__in=approved_pms
-            ).order_by('last_name')
+            ).order_by('last_name').values('id', 'first_name', 'last_name', 'office', 'department'))
             
-            self.fields['supervisors'].queryset = User.objects.filter(
+            self.available_supervisors = list(User.objects.filter(
                 is_active=True
             ).exclude(
                 id__in=approved_sups
-            ).order_by('last_name')
+            ).order_by('last_name').values('id', 'first_name', 'last_name', 'office', 'department'))
     
     def clean(self):
         cleaned_data = super().clean()
-        pms = cleaned_data.get('project_managers')
-        sups = cleaned_data.get('supervisors')
+        pms = cleaned_data.get('project_managers', '')
+        sups = cleaned_data.get('supervisors', '')
         
         if not pms and not sups:
             raise forms.ValidationError("Please nominate at least one Project Manager or Supervisor.")

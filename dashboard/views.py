@@ -12,22 +12,23 @@ def dashboard(request):
     
     # Import Project model here to avoid circular imports
     from projects.models import Project
+    from projects.permissions import ProjectPermissions
+    from django.db.models import Q
     
-    # Get user-specific projects
-    if user.office == 'executive_director':
-        projects = Project.objects.all()
-    elif user.office == 'general_manager':
-        projects = Project.objects.filter(
-            status__in=['submitted', 'under_review', 'approved']
-        )
-    elif user.office in ['assistant_general_manager', 'chief_port_engineer', 'unit_head']:
-        projects = Project.objects.filter(
-            created_by__department=user.department
-        )
-    else:  # Engineers
-        projects = Project.objects.filter(
-            created_by=user
-        )
+    # Get user-visible projects using permission system
+    projects = ProjectPermissions.get_visible_projects(user)
+    
+    # Handle search functionality
+    search_query = request.GET.get('search', '').strip()
+    if search_query:
+        projects = projects.filter(
+            Q(project_id__icontains=search_query) |
+            Q(title__icontains=search_query) |
+            Q(description__icontains=search_query) |
+            Q(location__icontains=search_query) |
+            Q(contractor__name__icontains=search_query) |
+            Q(contractor__registration_number__icontains=search_query)
+        ).distinct()
     
     # Statistics
     total_projects = projects.count()
@@ -39,14 +40,15 @@ def dashboard(request):
         if project.approved_end_date and project.approved_end_date < datetime.now().date():
             overdue_projects += 1
     
-    # Projects requiring attention
-    if user.office in ['executive_director', 'general_manager']:
-        pending_approvals = Project.objects.filter(status='submitted').count()
-    else:
-        pending_approvals = 0
+    # Get pending approvals using permission system
+    pending_projects_qs, pending_nominations_qs = ProjectPermissions.get_pending_approvals(user)
+    pending_approvals = pending_projects_qs.count() + pending_nominations_qs.count()
     
-    # Recent projects
-    recent_projects = list(projects.order_by('-created_at')[:5])
+    # Recent projects - include all when searching, otherwise just 5
+    if search_query:
+        recent_projects = list(projects.order_by('-created_at')[:20])
+    else:
+        recent_projects = list(projects.order_by('-created_at')[:5])
     
     # Budget statistics (simplified)
     total_budget = sum([p.estimated_budget for p in projects])
@@ -58,7 +60,9 @@ def dashboard(request):
         'active_projects': active_projects,
         'overdue_projects': overdue_projects,
         'pending_approvals': pending_approvals,
-        'recent_projects': [],
+        'recent_projects': recent_projects,
+        'pending_projects': pending_projects_qs,
+        'pending_nominations': pending_nominations_qs,
         'total_budget': total_budget,
         'spent_budget': spent_budget,
         'page_title': 'Dashboard',

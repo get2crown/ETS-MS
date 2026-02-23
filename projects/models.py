@@ -160,6 +160,11 @@ class Project(models.Model):
     def __str__(self):
         return f"{self.project_id} - {self.title}"
     
+    def get_budget(self):
+        """Get the linked budget for this project"""
+        allocation = self.budget_allocations.first()
+        return allocation.budget if allocation else None
+    
     def save(self, *args, **kwargs):
         # Generate project ID if not set
         if not self.project_id:

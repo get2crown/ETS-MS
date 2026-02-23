@@ -31,6 +31,31 @@ def priority_badge(priority):
     return badge_colors.get(priority, 'secondary')
 
 @register.filter
+def stage_badge(stage_status):
+    badge_colors = {
+        'pending': 'secondary',
+        'in_progress': 'info',
+        'completed': 'success',
+        'blocked': 'danger',
+        'requires_approval': 'warning',
+    }
+    return badge_colors.get(stage_status, 'secondary')
+
+@register.filter
+def css_progress(percentage):
+    """Return bootstrap progress bar color based on percentage"""
+    try:
+        pct = float(percentage)
+        if pct >= 100:
+            return 'danger'  # Over budget
+        elif pct >= 80:
+            return 'warning'  # High utilization
+        else:
+            return 'success'  # Normal
+    except (ValueError, TypeError):
+        return 'secondary'
+
+@register.filter
 def status_color(status):
     colors = {
         'pending': 'secondary',

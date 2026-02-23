@@ -1,0 +1,533 @@
+{% extends 'base.html' %}
+{% load static %}
+{% load project_tags %}
+
+{% block page_title %}{{ project.title }} - Dashboard{% endblock %}
+
+{% block actions %}
+<div class="btn-group">
+    <a href="{% url 'project_update' project.project_id %}" class="btn btn-outline-secondary">
+        <i class="bi bi-pencil me-1"></i>Edit Project
+    </a>
+    <a href="{% url 'project_detail' project.project_id %}" class="btn btn-outline-secondary">
+        <i class="bi bi-timeline me-1"></i>Timeline
+    </a>
+    <button type="button" class="btn btn-outline-secondary dropdown-toggle" 
+            data-bs-toggle="dropdown">
+        <span class="visually-hidden">Toggle Dropdown</span>
+    </button>
+    <ul class="dropdown-menu">
+        <li><a class="dropdown-item" href="{% url 'upload_document' project.project_id %}">
+            <i class="bi bi-upload me-2"></i>Upload Document
+        </a></li>
+        <li><a class="dropdown-item" href="{% url 'create_progress_report' project.project_id %}">
+            <i class="bi bi-file-text me-2"></i>Add Progress Report
+        </a></li>
+        <li><a class="dropdown-item" href="{% url 'project_documents' project.project_id %}">
+            <i class="bi bi-file-earmark me-2"></i>All Documents
+        </a></li>
+    </ul>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <!-- Left Column: Overview and Team -->
+    <div class="col-lg-4 mb-4">
+        <!-- Project Overview Card -->
+        <div class="card mb-3 shadow-sm">
+            <div class="card-header">
+                <h6 class="mb-0">Project Overview</h6>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <h5 class="mb-0">{{ project.project_id }}</h5>
+                        <span class="badge bg-{{ project.status|status_badge }}">
+                            {{ project.get_status_display }}
+                        </span>
+                    </div>
+                </div>
+                
+                <h6 class="card-subtitle mb-2">{{ project.title }}</h6>
+                <p class="text-muted small">{{ project.description|truncatewords:30 }}</p>
+                
+                <div class="row text-center small border-top pt-3">
+                    <div class="col-6">
+                        <span class="badge bg-{{ project.priority|priority_badge }}">
+                            {{ project.get_priority_display }}
+                        </span>
+                        <p class="mb-0 text-muted mt-1">Priority</p>
+                    </div>
+                    <div class="col-6">
+                        <span class="badge bg-info">{{ project.get_project_type_display }}</span>
+                        <p class="mb-0 text-muted mt-1">Type</p>
+                    </div>
+                </div>
+                
+                <div class="row text-center small border-top pt-3 mt-3">
+                    <div class="col-6">
+                        <p class="text-muted mb-1">Location</p>
+                        <p class="mb-0 fw-bold">{{ project.get_location_display }}</p>
+                    </div>
+                    <div class="col-6">
+                        <p class="text-muted mb-1">Department</p>
+                        <p class="mb-0 fw-bold">{{ project.get_department_display }}</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Project Team Card -->
+        <div class="card mb-3 shadow-sm">
+            <div class="card-header">
+                <h6 class="mb-0"><i class="bi bi-people me-2"></i>Project Team</h6>
+            </div>
+            <div class="card-body">
+                <!-- Created By -->
+                <div class="mb-3">
+                    <small class="text-muted d-block">Created By</small>
+                    <p class="mb-0">
+                        {% if team_members.created_by %}
+                        <i class="bi bi-person-circle text-primary"></i>
+                        <strong>{{ team_members.created_by.get_full_name }}</strong>
+                        <br>
+                        <small class="text-muted">{{ team_members.created_by.get_office_display }}</small>
+                        {% else %}
+                        <span class="text-muted">Not assigned</span>
+                        {% endif %}
+                    </p>
+                </div>
+                
+                <!-- Project Manager -->
+                <div class="mb-3 p-2 bg-light rounded">
+                    <small class="text-muted d-block">Project Manager</small>
+                    <p class="mb-0">
+                        {% if team_members.project_manager %}
+                        <i class="bi bi-briefcase text-success"></i>
+                        <strong>{{ team_members.project_manager.get_full_name }}</strong>
+                        <br>
+                        <small class="text-muted">{{ team_members.project_manager.get_office_display }}</small>
+                        {% else %}
+                        <span class="badge bg-warning">Not assigned</span>
+                        {% endif %}
+                    </p>
+                </div>
+                
+                <!-- Supervisor -->
+                <div class="mb-3">
+                    <small class="text-muted d-block">Project Supervisor</small>
+                    <p class="mb-0">
+                        {% if team_members.supervisor %}
+                        <i class="bi bi-graph-up text-info"></i>
+                        <strong>{{ team_members.supervisor.get_full_name }}</strong>
+                        <br>
+                        <small class="text-muted">{{ team_members.supervisor.get_office_display }}</small>
+                        {% else %}
+                        <span class="badge bg-warning">Not assigned</span>
+                        {% endif %}
+                    </p>
+                </div>
+                
+                <!-- Contractor -->
+                <div class="mb-3 p-2 bg-light rounded border-warning">
+                    <small class="text-muted d-block">Contractor</small>
+                    <p class="mb-0">
+                        {% if team_members.contractor %}
+                        <i class="bi bi-building text-danger"></i>
+                        <strong>{{ team_members.contractor.name }}</strong>
+                        <br>
+                        <small class="text-muted">
+                            Reg: {{ team_members.contractor.registration_number }}<br>
+                            Contact: {{ team_members.contractor.contact_person }}<br>
+                            Phone: {{ team_members.contractor.phone }}
+                        </small>
+                        {% else %}
+                        <span class="badge bg-warning">Not assigned</span>
+                        {% endif %}
+                    </p>
+                </div>
+                
+                <!-- Approval Chain -->
+                {% if team_members.reviewed_by or team_members.approved_by %}
+                <div class="border-top pt-3">
+                    <small class="text-muted d-block mb-2">Approval Status</small>
+                    {% if team_members.reviewed_by %}
+                    <p class="mb-2">
+                        <i class="bi bi-check-circle text-info"></i>
+                        <small>Reviewed by {{ team_members.reviewed_by.get_full_name }}</small>
+                    </p>
+                    {% endif %}
+                    {% if team_members.approved_by %}
+                    <p class="mb-0">
+                        <i class="bi bi-check-circle text-success"></i>
+                        <small>Approved by {{ team_members.approved_by.get_full_name }}</small>
+                    </p>
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        
+        <!-- Progress Card -->
+        <div class="card shadow-sm">
+            <div class="card-header">
+                <h6 class="mb-0"><i class="bi bi-graph-up me-2"></i>Progress</h6>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between mb-1">
+                        <small class="text-muted">Overall Progress</small>
+                        <small class="fw-bold">{{ project.progress_percentage }}%</small>
+                    </div>
+                    <div class="progress" style="height: 8px;">
+                        <div class="progress-bar" role="progressbar" 
+                             style="width: {{ project.progress_percentage }}%">
+                        </div>
+                    </div>
+                </div>
+                
+                <small class="text-muted">Stages Completed</small>
+                <p class="mb-0">
+                    <strong>
+                        {{ stages|dictsort:"order"|length|add:"-"|add:project.progress_percentage|stringformat:"d" }} / {{ stages|length }}
+                    </strong>
+                </p>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Right Column: Current Stage, Finances, Documents, Reports -->
+    <div class="col-lg-8">
+        <!-- Current Stage -->
+        {% if current_stage %}
+        <div class="card mb-3 shadow-sm">
+            <div class="card-header bg-primary text-white">
+                <h6 class="mb-0"><i class="bi bi-bookmark me-2"></i>Current Stage</h6>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <p class="mb-1 text-muted">Stage</p>
+                        <h5 class="mb-0">{{ current_stage.get_stage_type_display }}</h5>
+                    </div>
+                    <div class="col-md-6">
+                        <p class="mb-1 text-muted">Status</p>
+                        <span class="badge bg-{{ current_stage.status|stage_badge }} p-2">
+                            {{ current_stage.get_status_display }}
+                        </span>
+                    </div>
+                </div>
+                
+                {% if current_stage.assigned_to %}
+                <div class="row mt-3">
+                    <div class="col-md-6">
+                        <p class="mb-1 text-muted">Assigned To</p>
+                        <p class="mb-0">{{ current_stage.assigned_to.get_full_name }}</p>
+                    </div>
+                    <div class="col-md-6">
+                        <p class="mb-1 text-muted">Due Date</p>
+                        <p class="mb-0">
+                            {% if current_stage.due_date %}
+                            {{ current_stage.due_date|date:"d M Y" }}
+                            {% else %}
+                            <span class="text-muted">Not set</span>
+                            {% endif %}
+                        </p>
+                    </div>
+                </div>
+                {% endif %}
+                
+                {% if current_stage.notes %}
+                <div class="mt-3">
+                    <p class="mb-1 text-muted">Notes</p>
+                    <p class="mb-0">{{ current_stage.notes }}</p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+        
+        <!-- Financial Information -->
+        <div class="card mb-3 shadow-sm">
+            <div class="card-header">
+                <h6 class="mb-0"><i class="bi bi-cash-coin me-2"></i>Financial Information</h6>
+            </div>
+            <div class="card-body">
+                <div class="row mb-3">
+                    <div class="col-md-4">
+                        <div class="text-center p-3 bg-light rounded">
+                            <small class="text-muted d-block">Estimated Budget</small>
+                            <h6 class="mb-0 text-primary">₦{{ total_budget|floatformat:0 }}</h6>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="text-center p-3 bg-light rounded">
+                            <small class="text-muted d-block">Amount Spent</small>
+                            <h6 class="mb-0 text-danger">₦{{ spent_budget|floatformat:0 }}</h6>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="text-center p-3 bg-light rounded">
+                            <small class="text-muted d-block">Remaining</small>
+                            <h6 class="mb-0 text-success">₦{{ remaining_budget|floatformat:0 }}</h6>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between mb-1">
+                        <small class="text-muted">Budget Utilization</small>
+                        <small class="fw-bold">{{ budget_percentage|floatformat:1 }}%</small>
+                    </div>
+                    <div class="progress" style="height: 10px;">
+                        <div class="progress-bar bg-{{ budget_percentage|css_progress }}" 
+                             role="progressbar" style="width: {{ budget_percentage }}%">
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Budget Details -->
+                <div class="row text-center small border-top pt-3 mt-3">
+                    <div class="col-6">
+                        <p class="text-muted mb-1">Contract Sum</p>
+                        <p class="mb-0 fw-bold">
+                            {% if project.contract_sum %}
+                            ₦{{ project.contract_sum|floatformat:0 }}
+                            {% else %}
+                            <span class="text-muted">-</span>
+                            {% endif %}
+                        </p>
+                    </div>
+                    <div class="col-6">
+                        <p class="text-muted mb-1">Contingencies</p>
+                        <p class="mb-0 fw-bold">
+                            {% if project.contingencies %}
+                            ₦{{ project.contingencies|floatformat:0 }}
+                            {% else %}
+                            <span class="text-muted">-</span>
+                            {% endif %}
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Documents Section -->
+        <div class="card mb-3 shadow-sm">
+            <div class="card-header">
+                <div class="d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0"><i class="bi bi-file-earmark me-2"></i>Project Documents</h6>
+                    <a href="{% url 'project_detail' project.project_id %}" class="btn btn-sm btn-outline-primary">
+                        <i class="bi bi-upload me-1"></i>Upload
+                    </a>
+                </div>
+            </div>
+            <div class="card-body">
+                {% if stage_documents or project_other_docs %}
+                <!-- Documents uploaded against stages -->
+                {% if stage_documents %}
+                <div class="mb-3">
+                    <h6 class="small text-muted">Stage Attachments</h6>
+                    <div class="list-group list-group-flush">
+                        {% for item in stage_documents %}
+                        <div class="list-group-item d-flex justify-content-between align-items-start">
+                            <div>
+                                <strong>{{ item.stage.get_stage_type_display }}</strong>
+                                <div class="small text-muted">Stage status: <span class="badge bg-{{ item.stage.status|stage_badge }}">{{ item.stage.get_status_display }}</span></div>
+                                <a href="{{ item.file.url }}" target="_blank" class="d-block">{{ item.file.name|cut:project.project_id|default:item.file.name|truncatechars:60 }}</a>
+                                <small class="text-muted d-block">Last updated {{ item.stage.updated_at|date:"d M Y" }}</small>
+                            </div>
+                            <a href="{{ item.file.url }}" download class="btn btn-sm btn-outline-secondary" onclick="event.stopPropagation();"><i class="bi bi-download"></i></a>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Project-level documents (non-progress-report) -->
+                {% if project_other_docs %}
+                <div class="mb-0">
+                    <h6 class="small text-muted">Project Library</h6>
+                    <div class="row">
+                        {% for doc in project_other_docs %}
+                        <div class="col-md-6 mb-2">
+                            <div class="bg-light p-2 rounded d-flex justify-content-between align-items-start">
+                                <div>
+                                    <i class="bi bi-file-earmark-text me-1"></i>
+                                    <a href="{{ doc.file.url }}" target="_blank" class="text-decoration-none">
+                                        {{ doc.title|truncatechars:60 }}
+                                    </a>
+                                    <div class="small text-muted">{{ doc.get_document_type_display }} • Uploaded {{ doc.uploaded_at|date:"d M Y" }} by {{ doc.uploaded_by.get_full_name }}</div>
+                                </div>
+                                <a href="{{ doc.file.url }}" download class="btn btn-sm btn-outline-secondary" onclick="event.stopPropagation();"><i class="bi bi-download"></i></a>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+                {% else %}
+                <div class="alert alert-info mb-0">
+                    <i class="bi bi-info-circle me-2"></i>
+                    No documents uploaded yet. <a href="{% url 'upload_document' project.project_id %}" class="alert-link">Upload your first document</a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+        
+        <!-- Progress Reports Section -->
+        <div class="card shadow-sm">
+            <div class="card-header">
+                <div class="d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0"><i class="bi bi-file-text me-2"></i>Progress Reports ({{ progress_reports|length }})</h6>
+                    <a href="{% url 'create_progress_report' project.project_id %}" class="btn btn-sm btn-outline-primary">
+                        <i class="bi bi-plus me-1"></i>New Report
+                    </a>
+                </div>
+            </div>
+            <div class="card-body">
+                {% if progress_reports %}
+                <div class="timeline">
+                    {% for report in progress_reports %}
+                    <div class="timeline-item mb-3 pb-3 {% if not forloop.last %}border-bottom{% endif %}">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div>
+                                <h6 class="mb-1">
+                                    Report Period: {{ report.period_start|date:"d M Y" }} - {{ report.period_end|date:"d M Y" }}
+                                </h6>
+                                <small class="text-muted">Submitted {{ report.created_at|date:"d M Y" }} by {{ report.submitted_by.first_name }}</small>
+                            </div>
+                            <span class="badge bg-info p-2">{{ report.percentage_complete }}% Complete</span>
+                        </div>
+                        
+                        <div class="mt-2">
+                            <div class="progress mb-2" style="height: 6px;">
+                                <div class="progress-bar" role="progressbar" 
+                                     style="width: {{ report.percentage_complete }}%">
+                                </div>
+                            </div>
+                            
+                            <p class="mb-1">
+                                <small class="text-muted"><strong>Work Accomplished:</strong></small>
+                            </p>
+                            <p class="small text-muted mb-2">{{ report.work_accomplished|truncatechars:150 }}</p>
+                            
+                            {% if report.challenges %}
+                            <p class="mb-1">
+                                <small class="text-muted"><strong>Challenges:</strong></small>
+                            </p>
+                            <p class="small text-muted mb-2">{{ report.challenges|truncatechars:150 }}</p>
+                            {% endif %}
+                            
+                            <a href="{% url 'progress_reports' project.project_id %}" class="btn btn-sm btn-outline-secondary">
+                                View Details
+                            </a>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                
+                <!-- Files uploaded with Progress Reports -->
+                <div class="mt-4">
+                    <h6 class="small text-muted">Progress Report Attachments</h6>
+                    {% if project_progress_docs or progress_stage_documents %}
+                    <div class="list-group list-group-flush">
+                        {% for doc in project_progress_docs %}
+                        <div class="list-group-item d-flex justify-content-between align-items-start">
+                            <div>
+                                <i class="bi bi-file-earmark-text me-1"></i>
+                                <a href="{{ doc.file.url }}" target="_blank">{{ doc.title|truncatechars:70 }}</a>
+                                <div class="small text-muted">Uploaded {{ doc.uploaded_at|date:"d M Y" }} by {{ doc.uploaded_by.get_full_name }}</div>
+                            </div>
+                            <a href="{{ doc.file.url }}" download class="btn btn-sm btn-outline-secondary" onclick="event.stopPropagation();"><i class="bi bi-download"></i></a>
+                        </div>
+                        {% endfor %}
+
+                        {% for item in progress_stage_documents %}
+                        <div class="list-group-item d-flex justify-content-between align-items-start">
+                            <div>
+                                <strong>{{ item.stage.get_stage_type_display }}</strong>
+                                <div class="small text-muted">Stage uploader (date): {{ item.stage.updated_at|date:"d M Y" }}</div>
+                                <a href="{{ item.file.url }}" target="_blank">{{ item.file.name|truncatechars:70 }}</a>
+                            </div>
+                            <a href="{{ item.file.url }}" download class="btn btn-sm btn-outline-secondary" onclick="event.stopPropagation();"><i class="bi bi-download"></i></a>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="small text-muted">No files attached to progress reports.</div>
+                    {% endif %}
+                </div>
+                {% else %}
+                <div class="alert alert-info mb-0">
+                    <i class="bi bi-info-circle me-2"></i>
+                    No progress reports submitted yet. <a href="{% url 'create_progress_report' project.project_id %}" class="alert-link">Submit your first report</a>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Project Stages Timeline -->
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="card shadow-sm">
+            <div class="card-header">
+                <h6 class="mb-0"><i class="bi bi-diagram-3 me-2"></i>Project Stages Timeline</h6>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    {% for stage in stages %}
+                    <div class="col-md-3 col-lg-2 mb-3 text-center">
+                        <div class="stage-item">
+                            <div class="badge badge-lg bg-{{ stage.status|stage_badge }} p-2 w-100 mb-2" style="display: inline-block;">
+                                {{ forloop.counter }}
+                            </div>
+                            <small class="d-block text-muted">{{ stage.get_stage_type_display|truncatechars:20 }}</small>
+                            <small class="d-block text-muted">
+                                <span class="badge bg-{{ stage.status|stage_badge }}">{{ stage.get_status_display|truncatechars:12 }}</span>
+                            </small>
+                        </div>
+                    </div>
+                    {% if not forloop.last %}
+                    <div class="col-md-3 col-lg-2 mb-3 d-flex align-items-center justify-content-center">
+                        <div style="height: 2px; background: #ddd; width: 100%;"></div>
+                    </div>
+                    {% endif %}
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.project-card {
+    transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.project-card:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15) !important;
+}
+
+.timeline-item {
+    padding-left: 20px;
+}
+
+.stage-item {
+    transition: transform 0.2s;
+}
+
+.stage-item:hover {
+    transform: scale(1.05);
+}
+
+.badge-lg {
+    font-size: 1rem;
+    padding: 0.5rem 0.75rem !important;
+}
+</style>
+{% endblock %}

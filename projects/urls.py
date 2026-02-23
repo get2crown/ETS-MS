@@ -8,7 +8,8 @@ urlpatterns = [
     # Project List and Detail
     path('create/', views.ProjectCreateView.as_view(), name='project_create'),
     path('', views.ProjectListView.as_view(), name='project_list'),
-    path('dashboard/', views.dashboard_view, name='dashboard'),
+    # path('dashboard/', views.dashboard_view, name='dashboard'),
+    path('<str:project_id>/dashboard/', views.project_dashboard, name='project_dashboard'),
     path('contractors/', views.contractor_list, name='contractor_list'),
     path('contractors/add/', views.contractor_create, name='contractor_create'),
     # Budget URLs
@@ -16,6 +17,9 @@ urlpatterns = [
     path('budgets/create/', views.budget_create_view, name='budget_create'),
     path('budgets/<uuid:budget_id>/', views.budget_detail_view, name='budget_detail'),
     path('budgets/<uuid:budget_id>/items/', views.budget_items_view, name='budget_items'),
+    path('budgets/<uuid:budget_id>/forward/agm/', views.budget_forward_agm, name='budget_forward_agm'),
+    path('budgets/<uuid:budget_id>/forward/gm/', views.budget_forward_gm, name='budget_forward_gm'),
+    path('budgets/<uuid:budget_id>/forward/ed/', views.budget_forward_ed, name='budget_forward_ed'),
     
     # Nomination URLs
     path('<str:project_id>/stage/nominate-supervisor/<uuid:stage_id>/', 
@@ -40,6 +44,8 @@ urlpatterns = [
     
     # Project Stages
     path('<str:project_id>/stage/<uuid:stage_id>/', views.update_stage, name='update_stage'),
+    path('<str:project_id>/stage/<uuid:stage_id>/download-file/', views.download_stage_file, name='download_stage_file'),
+    path('<str:project_id>/stage/<uuid:stage_id>/delete-file/', views.delete_stage_file, name='delete_stage_file'),
 
     # Replace generic stage URL with specific ones
     path('<str:project_id>/stage/site-inspection/<uuid:stage_id>/', 
